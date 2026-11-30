@@ -93,14 +93,14 @@ const numList = (v: unknown) => String(v ?? '').split(',').map((x) => Number(x.t
 async function cards(productIds: string[]): Promise<Map<string, ProductCard>> {
   if (productIds.length === 0) return new Map();
   const rows = await getDb()
-    .select({ id: products.id, name: products.name, colour: products.colour, slug: products.slug, imageUrl: products.heroImageUrl, price: products.minSellingPrice, categoryId: products.categoryId, groupName: productGroups.name, groupSlug: productGroups.slug })
+    .select({ id: products.id, name: products.name, colour: products.colour, slug: products.slug, imageUrl: products.heroImageUrl, price: products.minSellingPrice, maxPrice: products.maxSellingPrice, categoryId: products.categoryId, groupName: productGroups.name, groupSlug: productGroups.slug })
     .from(products)
     .leftJoin(productGroups, eq(products.groupId, productGroups.id))
     .where(inArray(products.id, productIds));
   return new Map(
     rows.map((r) => [
       r.id,
-      { productId: r.id, name: r.groupName ?? r.name, colour: r.colour, imageUrl: r.imageUrl, priceGbp: r.price, groupSlug: r.groupSlug, slug: r.slug, interestKeys: interestKeysForProduct({ name: r.name, groupName: r.groupName, categoryId: r.categoryId }) },
+      { productId: r.id, name: r.groupName ?? r.name, colour: r.colour, imageUrl: r.imageUrl, priceGbp: r.price, maxPriceGbp: r.maxPrice, groupSlug: r.groupSlug, slug: r.slug, interestKeys: interestKeysForProduct({ name: r.name, groupName: r.groupName, categoryId: r.categoryId }) },
     ]),
   );
 }

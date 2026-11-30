@@ -98,6 +98,20 @@ describe('links', () => {
     expect(payload).not.toHaveProperty('c'); // names no person
   });
 
+  it('says "From" on a product whose price falls with quantity, as the shop does', async () => {
+    const card = (id: string, priceGbp: string, maxPriceGbp?: string) => ({ productId: id, name: 'Landau PETG 1.75mm 1kg', colour: 'Black', priceGbp, maxPriceGbp, groupSlug: 'landau-petg-1-75mm-1kg' });
+    const r = await renderTemplate({
+      templateKey: 'manual',
+      kind: 'manual',
+      data: { blocks: [{ type: 'ProductGrid', props: { products: [card('11111111-0000-4000-8000-0000000000a1', '7.00', '14.00'), card('11111111-0000-4000-8000-0000000000a2', '9.25', '9.25')] } }] },
+      contact,
+      sendId: 's',
+    });
+    expect(r.text).toContain('From £7.00 inc. VAT');
+    expect(r.text).toContain('£9.25 inc. VAT');
+    expect(r.text).not.toContain('From £9.25');
+  });
+
   it('leaves links to other sites alone', async () => {
     const r = await renderTemplate({ templateKey: 'manual', kind: 'manual', data: { blocks: [{ type: 'FeaturedText', props: { markdown: 'See [the maker](https://www.landu.example.org/about).' } }] }, contact, sendId: 's' });
     expect(hrefs(r.html)).toContain('https://www.landu.example.org/about');

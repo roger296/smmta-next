@@ -20,6 +20,10 @@ export interface ProductCard {
   colour?: string | null;
   imageUrl?: string | null;
   priceGbp?: string | null;
+  /** The single-spool price when the price slides with quantity
+   *  (products.max_selling_price); then the card says "From £<price>", as
+   *  the shop does. */
+  maxPriceGbp?: string | null;
   /** Shown only to trade contacts, and only when provided. */
   tradePriceGbp?: string | null;
   groupSlug?: string | null;
@@ -68,6 +72,11 @@ const buttonBase: React.CSSProperties = {
 function button(): React.CSSProperties {
   const bg = currentShop()?.button;
   return bg ? { ...buttonBase, backgroundColor: bg, color: C.white } : buttonBase;
+}
+
+/** The price falls with quantity: the card shows "From". */
+function slides(p: ProductCard): boolean {
+  return Number(p.maxPriceGbp) > Number(p.priceGbp);
 }
 
 function gbp(v?: string | null): string | null {
@@ -119,7 +128,12 @@ function ProductGrid({ p, ctx }: { p: Extract<Block, { type: 'ProductGrid' }>['p
                     {prod.colour ? ` — ${prod.colour}` : ''}
                   </Link>
                 </Text>
-                {gbp(prod.priceGbp) ? <Text style={{ ...small, color: C.ink }}>{gbp(prod.priceGbp)} inc. VAT</Text> : null}
+                {gbp(prod.priceGbp) ? (
+                  <Text style={{ ...small, color: C.ink }}>
+                    {slides(prod) ? 'From ' : ''}
+                    {gbp(prod.priceGbp)} inc. VAT
+                  </Text>
+                ) : null}
                 {trade ? <Text style={{ ...small, color: accent() }}>{`Your trade price: ${trade}`}</Text> : null}
                 <Link href={href} style={{ ...small, color: accent(), textDecoration: 'underline' }}>
                   {p.cta === 'add' ? 'Add to basket' : 'View'}
