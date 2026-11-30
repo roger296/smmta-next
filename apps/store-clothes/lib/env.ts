@@ -25,7 +25,7 @@ const envSchema = z.object({
 
   // SendGrid (wired in Prompt 11).
   SENDGRID_API_KEY: z.string().default(''),
-  SENDGRID_FROM: z.string().default('orders@example.invalid'),
+  SENDGRID_FROM: z.string().default('sales@cleverdeals.net'),
 
   // Operator-only admin surface (Prompt 12).
   ADMIN_API_KEY: z.string().default(''),
