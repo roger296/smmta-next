@@ -38,10 +38,12 @@ export interface LayoutProps {
   unsubscribeUrl?: string;
   preferencesUrl?: string;
   storeUrl: string;
+  /** Shown in the top bar instead of the shop's name (an email opening with a deal). */
+  headline?: { text: string; href: string } | null;
   children: React.ReactNode;
 }
 
-export function Layout({ preheader, cls, why, unsubscribeUrl, preferencesUrl, storeUrl, children }: LayoutProps) {
+export function Layout({ preheader, cls, why, unsubscribeUrl, preferencesUrl, storeUrl, headline, children }: LayoutProps) {
   const shop = currentShop();
   const name = shop?.displayName ?? COMPANY.tradingName;
   return (
@@ -53,13 +55,19 @@ export function Layout({ preheader, cls, why, unsubscribeUrl, preferencesUrl, st
       <Body style={{ margin: 0, padding: '24px 0', backgroundColor: C.paper, fontFamily: FONT }}>
         <Container style={{ width: '100%', maxWidth: '600px', backgroundColor: C.white, border: `1px solid ${C.border}` }}>
           <Section style={{ padding: '20px 32px', borderBottom: `1px solid ${C.border}` }}>
-            <Link href={storeUrl} style={{ color: C.ink, fontSize: '20px', fontWeight: 700, textDecoration: 'none', fontFamily: FONT }}>
-              {shop?.logoUrl ? (
-                <Img src={shop.logoUrl} alt={name} height="36" style={{ display: 'block', height: '36px', width: 'auto', border: 0 }} />
-              ) : (
-                name
-              )}
-            </Link>
+            {headline ? (
+              <Link href={headline.href} style={{ color: C.ink, fontSize: '26px', lineHeight: '1.25', fontWeight: 700, textDecoration: 'none', fontFamily: FONT }}>
+                {headline.text}
+              </Link>
+            ) : (
+              <Link href={storeUrl} style={{ color: C.ink, fontSize: '20px', fontWeight: 700, textDecoration: 'none', fontFamily: FONT }}>
+                {shop?.logoUrl ? (
+                  <Img src={shop.logoUrl} alt={name} height="36" style={{ display: 'block', height: '36px', width: 'auto', border: 0 }} />
+                ) : (
+                  name
+                )}
+              </Link>
+            )}
           </Section>
           <Section style={{ padding: '28px 32px' }}>{children}</Section>
           <Hr style={{ borderColor: C.border, margin: 0 }} />
