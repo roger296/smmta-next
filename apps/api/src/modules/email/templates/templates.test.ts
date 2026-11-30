@@ -112,6 +112,23 @@ describe('links', () => {
     expect(r.text).not.toContain('From £9.25');
   });
 
+  it('a Hero with headingUrl opens with its heading, linked (as is the image) to the product', async () => {
+    const hero = (headingUrl?: string) =>
+      renderTemplate({
+        templateKey: 'manual',
+        kind: 'manual',
+        data: { blocks: [{ type: 'Hero', props: { heading: 'Padded jacket, just £23.22', headingUrl, imageUrl: 'https://img.example.com/j.jpg', body: 'Warm.' } }] },
+        contact,
+        sendId: 's',
+      });
+    const body = (html: string) => html.slice(html.indexOf('<body'));
+    const linked = body((await hero('https://filament.cleverdeals.net/shop/ralawise-r233m')).html);
+    expect(linked.indexOf('<h1')).toBeLessThan(linked.indexOf('<img'));
+    expect(hrefs(linked).filter((h) => h.includes('/shop/ralawise-r233m'))).toHaveLength(2);
+    const plain = body((await hero()).html);
+    expect(plain.indexOf('<img')).toBeLessThan(plain.indexOf('<h1'));
+  });
+
   it('leaves links to other sites alone', async () => {
     const r = await renderTemplate({ templateKey: 'manual', kind: 'manual', data: { blocks: [{ type: 'FeaturedText', props: { markdown: 'See [the maker](https://www.landu.example.org/about).' } }] }, contact, sendId: 's' });
     expect(hrefs(r.html)).toContain('https://www.landu.example.org/about');
