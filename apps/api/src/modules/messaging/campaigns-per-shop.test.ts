@@ -142,6 +142,9 @@ describe('rule trees', () => {
 
   it('the flat segment still works', async () => {
     expect(await who({ status: 'all' })).toBe('abcde');
+    // …and nests inside a tree as it is.
+    expect(await who({ all: [{ status: 'all', lists_any: [`Wine club ${RUN}`] }] })).toBe('e');
+    expect(await who({ none: [{ lists_any: [`Wine club ${RUN}`] }] })).toBe('abcd');
   });
 
   it('a saved audience is used by name inside another tree', async () => {
@@ -223,6 +226,8 @@ describe('emails sent as a shop', () => {
     const base = clothes.baseUrl.replace(/\/+$/, '');
     expect(JSON.stringify(payload)).toContain(base);
     expect(JSON.stringify(payload)).toContain(`<${base}/email/u/`);
+    // A real 'sent' row would count in other tests' 7-day deliverability figures.
+    await getDb().delete(emailSends).where(eq(emailSends.id, send!.id));
   });
 });
 
@@ -338,7 +343,10 @@ describe('admin routes', () => {
     made.channels.push(ch!.id);
     const added = await call('POST', '/messaging/shops', { channelId: ch!.id, displayName: `New shop ${RUN}`, fromEmail: 'sales@cleverdeals.net', baseUrl: `https://new-${RUN}.example.com` });
     expect(added.status).toBe(200);
-    expect((await call('POST', '/messaging/shops', { channelId: ch!.id, displayName: 'Again', fromEmail: 'sales@cleverdeals.net', baseUrl: 'https://x.example.com' })).status).toBeGreaterThanOrEqual(400);
+    const again = await call('POST', '/messaging/shops', { channelId: ch!.id, displayName: 'Again', fromEmail: 'sales@cleverdeals.net', baseUrl: 'https://x.example.com' });
+    expect(again.status).toBe(409);
+    expect(again.body.error).toMatch(/already has a shop/);
+    expect((await call('POST', '/messaging/shops', { channelId: randomUUID(), displayName: 'Nowhere', fromEmail: 'sales@cleverdeals.net', baseUrl: 'https://y.example.com' })).status).toBe(404);
   });
 
   it('sets a list’s usual shop', async () => {

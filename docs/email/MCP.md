@@ -61,6 +61,7 @@ Guard rails:
 | `email_list_audiences` | — | Saved audiences, their rules in words and as a tree (read) |
 | `email_save_audience` | `name, description?, tree` | Saves (or replaces) a named rule tree, checked first |
 | `email_delete_audience` | `audience` | Deletes a saved audience no other audience uses |
+| `email_get_shop_report` | `days? (30), kind?` | Messages, engagement and credited sales by shop and channel (read) |
 | `email_set_shop_opt_out` | `contact_id, shop, channel?, opted_out?, reason` | Opts a contact out of (or back into) one shop |
 
 ### Shops and audiences

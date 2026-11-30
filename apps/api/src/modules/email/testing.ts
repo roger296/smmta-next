@@ -25,7 +25,9 @@ let seq = 0;
 /** Rows the fixtures made, so `cleanupFixtures` can remove them: other suites
  *  wipe the catalogue and must not trip over our orders. */
 const made = { orders: [] as string[], products: [] as string[], groups: [] as string[], customers: [] as string[], bulkContacts: [] as string[] };
-const RUN = Date.now().toString(36);
+// Random as well as time-based: two test workers can load this module in the
+// same millisecond, and must not hand out the same addresses.
+const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** A fresh address no other test uses. */
 export function uniqueEmail(tag = 't'): string {

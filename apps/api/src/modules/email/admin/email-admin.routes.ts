@@ -28,7 +28,7 @@ import { renderForSamples, renderTemplate } from '../templates/render.js';
 import { TEMPLATES } from '../templates/registry.js';
 import { SAMPLE_DATA } from '../templates/fixtures.js';
 import '../services/ab.service.js';
-import { defaultBrand } from '../../messaging/brands.service.js';
+import { defaultBrand, getBrand } from '../../messaging/brands.service.js';
 import { AudienceRuleError } from '../../messaging/audience-rules.js';
 
 const actorOf = (r: FastifyRequest) => getAuthUser(r).userId ?? getAuthUser(r).email ?? 'admin';
@@ -285,7 +285,7 @@ export async function emailAdminRoutes(app: FastifyInstance) {
       const c = await campaigns.get(id);
       const digest = new DigestService();
       const per =
-        c.kind === 'weekly_digest' ? async (contact: Contact) => (await digest.buildFor([contact], new Date())).get(contact.id)?.blocks ?? null : undefined;
+        c.kind === 'weekly_digest' ? async (contact: Contact) => (await digest.buildFor([contact], new Date(), undefined, await getBrand(c.brandId))).get(contact.id)?.blocks ?? null : undefined;
       return renderForSamples({ id: c.id, templateKey: c.templateKey, class: c.class, kind: c.kind, subject: c.subject, preheader: c.preheader, content: c.content as Block[], utmCampaign: c.utmCampaign, brandId: c.brandId }, 3, per);
     }),
   );

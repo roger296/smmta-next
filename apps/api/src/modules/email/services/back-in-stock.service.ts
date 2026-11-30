@@ -27,6 +27,8 @@ import { ContactsService } from './contacts.service.js';
 import { SendsService } from './sends.service.js';
 
 const DAY_MS = 86_400_000;
+import { brandForChannel } from '../../messaging/brands.service.js';
+
 export const BIS_ROLLUP_TIME = '09:00';
 export const BIS_REQUEST_TTL_DAYS = 180;
 
@@ -102,8 +104,12 @@ export class GateNotifyMeSender implements NotifyMeSender {
         ),
       );
 
+    // The shop the request came from sends it (docs/messaging/SPEC.md 5.3).
+    const [request] = await db.select({ salesChannelId: stockNotifications.salesChannelId }).from(stockNotifications).where(eq(stockNotifications.id, requestId));
+    const brandId = (await brandForChannel(request?.salesChannelId))?.id ?? null;
+
     let sendId: string;
-    const waiting = await this.sends.waitingSend(contact.id, 'back_in_stock', now);
+    const waiting = await this.sends.waitingSend(contact.id, 'back_in_stock', now, undefined, brandId);
     if (waiting && (await this.sends.appendItems(waiting.id, [item as unknown as Record<string, unknown>]))) {
       sendId = waiting.id;
     } else {
@@ -116,6 +122,7 @@ export class GateNotifyMeSender implements NotifyMeSender {
         data: { items: [item] },
         notBefore: others > 0 ? nextLocalTime(now, BIS_ROLLUP_TIME, 'Europe/London') : now,
         now,
+        brandId,
       });
       sendId = send.id;
     }

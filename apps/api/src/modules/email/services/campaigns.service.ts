@@ -148,7 +148,8 @@ export class CampaignsService {
         overrideGap: input.overrideGap ?? false,
         createdBy: actor,
         utmCampaign: input.utmCampaign ?? null,
-        brandId: input.brandId ? await this.checkBrand(input.brandId) : ((await defaultBrand())?.id ?? null),
+        // Left out: the main shop. null: no shop (the house style).
+        brandId: input.brandId ? await this.checkBrand(input.brandId) : input.brandId === null ? null : ((await defaultBrand())?.id ?? null),
         channel: 'email',
       })
       .returning();

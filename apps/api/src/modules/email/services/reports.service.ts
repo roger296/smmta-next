@@ -126,6 +126,64 @@ export class ReportsService {
     return { kind, days, ...c, orders: num(orders?.n), revenueExVat: num(orders?.ex), revenuePer1000: c.sent ? Math.round((num(orders?.ex) / c.sent) * 100_000) / 100 : 0 };
   }
 
+  /**
+   * The last `days` by shop and by channel (docs/messaging/SPEC.md 5.6):
+   * messages, engagement, and the orders credited to them. An order counts
+   * under its own recorded shop (the order's sales channel), so a filament
+   * email that sells clothes credits the Clothes Shop; an order with no shop
+   * counts under the message's. `kind` narrows it to one send kind.
+   */
+  async shopReport(days: number, now = new Date(), kind?: string) {
+    const since = new Date(now.getTime() - days * 86_400_000);
+    const kindFilter = kind ? sql`and kind = ${kind}` : sql``;
+    const sends = (
+      await this.db.execute(sql`
+        select brand_id, channel, ${countsSql}
+        from email_sends where queued_at >= ${since} and kind <> 'test' ${kindFilter}
+        group by brand_id, channel`)
+    ).rows as unknown as Array<SendCounts & { brand_id: string | null; channel: string }>;
+    const orders = (
+      await this.db.execute(sql`
+        select coalesce(b.id, s.brand_id) as brand_id, s.channel, count(*)::int as n, coalesce(sum(o.order_total), 0) as ex
+        from customer_orders o
+        join email_sends s on s.id = o.email_send_id
+        left join message_brands b on b.channel_id = o.sales_channel_id
+        where s.queued_at >= ${since} and o.deleted_at is null and s.kind <> 'test' ${kind ? sql`and s.kind = ${kind}` : sql``}
+        group by 1, 2`)
+    ).rows as Array<{ brand_id: string | null; channel: string; n: number; ex: string }>;
+    const names = new Map(
+      ((await this.db.execute(sql`select id, display_name from message_brands`)).rows as Array<{ id: string; display_name: string }>).map((r) => [r.id, r.display_name]),
+    );
+    const key = (b: string | null, ch: string) => `${b ?? ''}|${ch}`;
+    const rows = new Map<string, { brandId: string | null; shop: string; channel: string; counts: SendCounts; orders: number; revenueExVat: number }>();
+    const empty = (): SendCounts => ({ total: 0, queued: 0, sent: 0, delivered: 0, deferred: 0, bounced: 0, dropped: 0, opened: 0, clicked: 0, unsubscribed: 0, complained: 0 });
+    const row = (b: string | null, ch: string) => {
+      const k = key(b, ch);
+      if (!rows.has(k)) rows.set(k, { brandId: b, shop: b ? (names.get(b) ?? 'Unknown shop') : 'No shop', channel: ch, counts: empty(), orders: 0, revenueExVat: 0 });
+      return rows.get(k)!;
+    };
+    for (const s of sends) {
+      const r = row(s.brand_id, s.channel);
+      r.counts = Object.fromEntries(Object.entries(empty()).map(([k]) => [k, num((s as unknown as Record<string, unknown>)[k])])) as unknown as SendCounts;
+    }
+    for (const o of orders) {
+      const r = row(o.brand_id, o.channel);
+      r.orders += num(o.n);
+      r.revenueExVat += num(o.ex);
+    }
+    return [...rows.values()]
+      .map((r) => ({
+        brandId: r.brandId,
+        shop: r.shop,
+        channel: r.channel,
+        ...r.counts,
+        orders: r.orders,
+        revenueExVat: Math.round(r.revenueExVat * 100) / 100,
+        revenuePer1000: r.counts.sent ? Math.round((r.revenueExVat / r.counts.sent) * 100_000) / 100 : 0,
+      }))
+      .sort((a, b) => a.shop.localeCompare(b.shop) || a.channel.localeCompare(b.channel));
+  }
+
   /** Per day and class: sends, bounces, complaints and their rates. */
   async deliverabilityReport(days: number, now = new Date()) {
     const since = new Date(now.getTime() - days * 86_400_000);
