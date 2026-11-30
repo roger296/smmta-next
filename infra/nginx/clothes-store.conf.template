@@ -1,5 +1,5 @@
 # Nginx server block for the Clothes Shop storefront.
-# Tokens: __CLOTHES_HOST__ — the public hostname (e.g. clothes.shop.cleverdeals.net).
+# Tokens: __CLOTHES_HOST__ — the public hostname (e.g. clothes.cleverdeals.net).
 
 server {
     listen 80;
