@@ -1,0 +1,1 @@
+ALTER TABLE "email_campaigns" ADD COLUMN "body_text" text;

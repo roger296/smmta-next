@@ -73,6 +73,12 @@ const shopBody = z.object({
   digestEnabled: z.boolean().optional(),
   digestKind: z.enum(['materials', 'categories']).optional(),
   isActive: z.boolean().optional(),
+  smsSender: z
+    .string()
+    .trim()
+    .regex(/^(MG[0-9a-fA-F]{32}|\+[1-9]\d{6,14}|[A-Za-z0-9 ]{1,11})$/, 'a Messaging Service SID (MG…), a +44… number or an 11-character sender name')
+    .nullable()
+    .optional(),
 });
 
 const RULE_HELP: Record<string, string> = {

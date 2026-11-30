@@ -8,7 +8,7 @@
  * this colour" message — never as a stack trace (Prompt 10 acceptance).
  */
 import * as React from 'react';
-import { CHECKOUT_MARKETING_LABEL } from '@/lib/email-copy';
+import { CHECKOUT_MARKETING_LABEL, CHECKOUT_SMS_LABEL } from '@/lib/email-copy';
 
 interface ApiSuccess {
   checkoutId: string;
@@ -46,9 +46,10 @@ const initial = {
   termsAccepted: false,
   // Marketing consent must be an active choice: never pre-ticked.
   marketingOptIn: false,
+  smsOptIn: false,
 };
 
-export function CheckoutForm() {
+export function CheckoutForm({ smsConsent = false }: { smsConsent?: boolean } = {}) {
   const [state, setState] = React.useState(initial);
   const [submitting, setSubmitting] = React.useState(false);
   const [errorBanner, setErrorBanner] = React.useState<string | null>(null);
@@ -98,6 +99,7 @@ export function CheckoutForm() {
             : undefined,
           termsAccepted: true,
           marketingOptIn: state.marketingOptIn,
+          smsOptIn: smsConsent && Boolean(state.phone.trim()) && state.smsOptIn,
         }),
       });
       if (res.ok) {
@@ -213,6 +215,18 @@ export function CheckoutForm() {
         />
         <span>{CHECKOUT_MARKETING_LABEL}</span>
       </label>
+
+      {smsConsent && state.phone.trim() ? (
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            name="smsOptIn"
+            checked={state.smsOptIn}
+            onChange={(e) => set('smsOptIn', e.target.checked)}
+          />
+          <span>{CHECKOUT_SMS_LABEL}</span>
+        </label>
+      ) : null}
 
       <label className="flex items-start gap-2 text-sm">
         <input

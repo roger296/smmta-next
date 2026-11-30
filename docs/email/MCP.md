@@ -37,8 +37,8 @@ Guard rails:
 | `email_set_marketing_status` | `contact_id, status, reason, confirm?` | Changes consent, logged |
 | `email_import_csv` | `list_type, csv? or file_path?, dry_run? (true), dry_run_id?, default_interests?, consent_source?, list_name?` | Imports a list |
 | `email_get_import` | `id?` | An import's report, or recent imports (read) |
-| `email_preview_segment` | `segment, class?, kind?, shop?` | Audience count after the gate + 10 samples (read) |
-| `email_create_campaign` | `name, kind?, class?, segment?, shop?, subject?, preheader?, template_key?, content?, scheduled_at?, send_window_minutes?, subject_b?` | Creates a draft (A/B with `subject_b`) |
+| `email_preview_segment` | `segment, class?, kind?, shop?, channel?` | Audience count after the gate + 10 samples (read) |
+| `email_create_campaign` | `name, kind?, class?, segment?, shop?, channel?, sms_text?, subject?, preheader?, template_key?, content?, scheduled_at?, send_window_minutes?, subject_b?` | Creates a draft (A/B with `subject_b`) |
 | `email_update_campaign` | `id` + any create field | Edits; back to draft |
 | `email_render_preview` | `id, html?` | Three previews: with interests, trade, new (read) |
 | `email_send_test` | `id, emails` | Test send to allowlisted addresses |
@@ -63,6 +63,16 @@ Guard rails:
 | `email_delete_audience` | `audience` | Deletes a saved audience no other audience uses |
 | `email_get_shop_report` | `days? (30), kind?` | Messages, engagement and credited sales by shop and channel (read) |
 | `email_set_shop_opt_out` | `contact_id, shop, channel?, opted_out?, reason` | Opts a contact out of (or back into) one shop |
+
+### Text messages (SMS)
+
+`channel: "sms"` with `sms_text` makes an SMS campaign:
+- It reaches people with SMS consent and a working number.
+- The shop's name goes in front of the text.
+- Marketing texts end with "Reply STOP to opt out".
+- SMS marketing always waits for a person's approval.
+- `email_preview_segment` with `channel: "sms"` counts who a text would reach.
+- Nothing is sent while `SMS_SEND_MODE` is unset.
 
 ### Shops and audiences
 

@@ -10,7 +10,9 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { getDb } from '../../../config/database.js';
-import { contactBrandOptouts, emailContacts, type EmailClass } from '../../../db/schema/index.js';
+import { contactBrandOptouts, contactChannelConsent, emailContacts, type EmailClass, type MessageConsentStatus } from '../../../db/schema/index.js';
+import { canSendSms } from '../../messaging/sms-gate.js';
+import { smsNumbers } from '../../messaging/sms-sender.service.js';
 import { compileTree, describeTree, toTree } from '../../messaging/audience-rules.js';
 import { canSend } from '../lib/gate.js';
 import type { InterestPolicy } from '../lib/interests.js';
@@ -42,6 +44,8 @@ export interface AudienceOptions {
   settings?: EmailSettings;
   /** The shop it is sent as: its opt-outs are held back. */
   brandId?: string | null;
+  /** email (default) or sms: SMS has its own consent and gate. */
+  channel?: 'email' | 'sms';
 }
 
 export function policyFrom(s: EmailSettings): InterestPolicy {
@@ -110,11 +114,45 @@ async function optedOutOf(brandId: string | null | undefined, contactIds: string
   return out;
 }
 
-/** Every candidate with the gate's verdict for this email. */
+/** Every candidate with the SMS gate's verdict (docs/messaging phase 4). */
+async function judgeSms(candidates: Contact[], opts: AudienceOptions, now: Date, settings: EmailSettings) {
+  const ids = candidates.map((c) => c.id);
+  const numbers = await smsNumbers(ids);
+  const consent = new Map<string, MessageConsentStatus>();
+  const optedOut = new Set<string>();
+  for (let i = 0; i < ids.length; i += 5000) {
+    const chunk = ids.slice(i, i + 5000);
+    for (const r of await getDb().select().from(contactChannelConsent).where(and(eq(contactChannelConsent.channel, 'sms'), inArray(contactChannelConsent.contactId, chunk)))) {
+      consent.set(r.contactId, r.status);
+    }
+    if (opts.brandId) {
+      const rows = await getDb()
+        .select({ id: contactBrandOptouts.contactId })
+        .from(contactBrandOptouts)
+        .where(and(eq(contactBrandOptouts.brandId, opts.brandId), eq(contactBrandOptouts.channel, 'sms'), inArray(contactBrandOptouts.contactId, chunk)));
+      for (const r of rows) optedOut.add(r.id);
+    }
+  }
+  return candidates.map((c) => ({
+    contact: c,
+    verdict: canSendSms({
+      class: opts.class,
+      consent: consent.get(c.id) ?? 'none',
+      number: numbers.get(c.id) ?? null,
+      optedOutOfBrand: optedOut.has(c.id),
+      lastMarketingAt: c.lastMarketingAt,
+      now,
+      settings,
+    }) as { ok: true } | { ok: false; reason: string },
+  }));
+}
+
+/** Every candidate with the gate's verdict for this message. */
 async function judge(segmentIn: unknown, opts: AudienceOptions) {
   const now = opts.now ?? new Date();
   const settings = opts.settings ?? (await getEmailSettings());
   const candidates = await segmentContacts(segmentIn, now, settings);
+  if (opts.channel === 'sms') return judgeSms(candidates, opts, now, settings);
   const ids = candidates.map((c) => c.id);
   const streaks = opts.class === 'marketing' ? await unengagedStreaks(ids, settings.unengaged_limit) : new Map();
   const optedOut = await optedOutOf(opts.brandId, ids);

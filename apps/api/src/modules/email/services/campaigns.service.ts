@@ -33,6 +33,7 @@ import { buildAudience, segmentSchema } from './audience.service.js';
 import type { Contact } from './contacts.service.js';
 import { getEmailSettings } from './settings.service.js';
 import { defaultBrand, getBrand } from '../../messaging/brands.service.js';
+import { smsNumbers } from '../../messaging/sms-sender.service.js';
 
 export type Campaign = typeof emailCampaigns.$inferSelect;
 
@@ -64,6 +65,10 @@ export interface CampaignInput {
   /** The shop it is sent as (docs/messaging/SPEC.md 4.6). Defaults to the
    *  shop at STOREFRONT_BASE_URL. */
   brandId?: string | null;
+  /** email (default) or sms (docs/messaging phase 4). */
+  channel?: 'email' | 'sms';
+  /** An SMS campaign's text. */
+  bodyText?: string | null;
 }
 
 /** What a content builder returns per contact: blocks (+ optional subject)
@@ -150,7 +155,8 @@ export class CampaignsService {
         utmCampaign: input.utmCampaign ?? null,
         // Left out: the main shop. null: no shop (the house style).
         brandId: input.brandId ? await this.checkBrand(input.brandId) : input.brandId === null ? null : ((await defaultBrand())?.id ?? null),
-        channel: 'email',
+        channel: input.channel ?? 'email',
+        bodyText: input.bodyText ?? null,
       })
       .returning();
     return c!;
@@ -193,6 +199,8 @@ export class CampaignsService {
         ...(patch.overrideGap !== undefined ? { overrideGap: patch.overrideGap } : {}),
         ...(patch.utmCampaign !== undefined ? { utmCampaign: patch.utmCampaign } : {}),
         ...(brandId !== undefined ? { brandId } : {}),
+        ...(patch.bodyText !== undefined ? { bodyText: patch.bodyText } : {}),
+        ...(patch.channel !== undefined ? { channel: patch.channel } : {}),
         status: 'draft',
         approvedBy: null,
         approvedAt: null,
@@ -204,7 +212,7 @@ export class CampaignsService {
   }
 
   async audienceCount(c: Campaign, now = new Date()): Promise<number> {
-    return (await buildAudience(c.segment, { class: c.class, kind: c.kind, now, overrideGap: c.overrideGap, brandId: c.brandId })).length;
+    return (await buildAudience(c.segment, { class: c.class, kind: c.kind, now, overrideGap: c.overrideGap, brandId: c.brandId, channel: c.channel === 'sms' ? 'sms' : 'email' })).length;
   }
 
   /**
@@ -214,15 +222,21 @@ export class CampaignsService {
   async schedule(id: string, opts: { scheduledAt?: Date; actor: string; now?: Date }): Promise<Campaign> {
     const c = await this.get(id);
     if (c.status !== 'draft') throw new CampaignError(`only a draft can be scheduled (this one is ${c.status})`, 'bad_state');
-    if (c.class === 'marketing' && !c.subject.trim() && !['weekly_digest', 'new_product', 'automation'].includes(c.kind)) {
+    if (c.channel === 'sms') {
+      if (!c.bodyText?.trim()) throw new CampaignError('an SMS campaign needs its text', 'invalid');
+    } else if (c.class === 'marketing' && !c.subject.trim() && !['weekly_digest', 'new_product', 'automation'].includes(c.kind)) {
       throw new CampaignError('a marketing campaign needs a subject', 'invalid');
     }
     const now = opts.now ?? new Date();
     const settings = await getEmailSettings();
     const count = await this.audienceCount(c, now);
     const byClaude = c.createdBy === 'claude' || opts.actor === 'claude';
+    // SMS marketing has its own threshold, whoever made it (SPEC 7): a text
+    // version of an approved email still needs its own approval.
     const needsApproval =
-      byClaude && c.class === 'marketing' && !STANDING_KINDS.includes(c.kind) && count > settings.approval_threshold;
+      c.channel === 'sms'
+        ? c.class === 'marketing' && count > settings.sms.approval_threshold
+        : byClaude && c.class === 'marketing' && !STANDING_KINDS.includes(c.kind) && count > settings.approval_threshold;
     const [u] = await this.db
       .update(emailCampaigns)
       .set({
@@ -298,7 +312,8 @@ export class CampaignsService {
     const c = await this.get(id);
     if (!opts.contacts && c.status !== 'scheduled') throw new CampaignError(`only a scheduled campaign is expanded (this one is ${c.status})`, 'bad_state');
     const settings = await getEmailSettings();
-    const audience = opts.contacts ?? (await buildAudience(c.segment, { class: c.class, kind: c.kind, now, overrideGap: c.overrideGap, settings, brandId: c.brandId }));
+    const audience = opts.contacts ?? (await buildAudience(c.segment, { class: c.class, kind: c.kind, now, overrideGap: c.overrideGap, settings, brandId: c.brandId, channel: c.channel === 'sms' ? 'sms' : 'email' }));
+    const numbers = c.channel === 'sms' ? await smsNumbers(audience.map((a) => a.id)) : null;
     const builder = builders.get(c.kind);
     const content = builder ? await builder(c, audience, now) : null;
 
@@ -317,8 +332,9 @@ export class CampaignsService {
         channel: c.channel,
         class: c.class,
         kind: c.kind === 'automation' ? (c.automationKey ?? 'automation') : c.kind,
-        templateKey: c.templateKey,
-        data: per ? { blocks: per.blocks, ...(per.subject ? { subject: per.subject } : {}), ...(per.data ?? {}) } : {},
+        templateKey: c.channel === 'sms' ? 'sms' : c.templateKey,
+        data: c.channel === 'sms' ? { text: c.bodyText ?? '' } : per ? { blocks: per.blocks, ...(per.subject ? { subject: per.subject } : {}), ...(per.data ?? {}) } : {},
+        address: numbers?.get(contact.id)?.address ?? null,
         variant: opts.variant ?? null,
         idempotencyKey: `campaign:${c.id}:${contact.id}`,
         status: 'queued',

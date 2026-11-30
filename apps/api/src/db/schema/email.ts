@@ -224,6 +224,9 @@ export const emailCampaigns = pgTable(
     approvedBy: text('approved_by'),
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     utmCampaign: varchar('utm_campaign', { length: 100 }),
+    /** An SMS campaign's text (docs/messaging phase 4); the shop's name and,
+     *  on marketing, "Reply STOP to opt out" are added when sent. */
+    bodyText: text('body_text'),
     /** The shop the campaign is sent as (docs/messaging/SPEC.md 4.6). */
     brandId: uuid('brand_id'),
     channel: messageChannelEnum('channel').notNull().default('email'),

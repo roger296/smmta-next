@@ -14,6 +14,12 @@
 export const CHECKOUT_MARKETING_LABEL =
   'Email me about new filament and offers. You can unsubscribe at any time.';
 
+/** Label for the checkout's text-message box (docs/messaging phase 4). Never
+ *  pre-ticked; shown only when STORE_SMS_CONSENT_ENABLED is on and a phone
+ *  number has been given. */
+export const CHECKOUT_SMS_LABEL =
+  'Text me offers from CleverDeals shops at the number above. Reply STOP to opt out at any time.';
+
 /** Strapline for the footer newsletter signup. */
 export const NEWSLETTER_SIGNUP_COPY =
   'New filament, back-in-stock news and the occasional offer. Unsubscribe at any time.';

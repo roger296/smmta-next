@@ -57,6 +57,8 @@ const campaignShape = {
   class: z.enum(['marketing', 'service', 'requested_service']).default('marketing'),
   segment: segmentSchema.default({}).describe('Who. Either the flat form {status, interests_any, interests_all, is_trade, last_order_within_days, last_order_older_than_days, engaged_within_days, source, lists_any, exclude_campaign_ids, contact_ids} or a rule tree: groups all / any / none of rules customer_of, connected_to, on_list, bought, interested_in, last_order, engaged, consent, has_address, received_campaign, trade, source, status, contact_ids, audience. E.g. {"all": [{"customer_of": "filament-store"}], "none": [{"customer_of": "clothes-shop"}]}'),
   shop: z.string().optional().describe('The shop it goes out as (slug, name or id; see email_list_shops). Its name, address, colours and links. Default: the main shop.'),
+  channel: z.enum(['email', 'sms']).default('email').describe('sms: a text message to people with SMS consent; give sms_text. SMS marketing always waits for a person to approve.'),
+  sms_text: z.string().max(1000).optional().describe("An SMS campaign's text. The shop's name goes in front and \"Reply STOP to opt out\" at the end on marketing; keep it under ~120 characters for one message."),
   subject: z.string().default(''),
   preheader: z.string().optional(),
   template_key: z.enum(TEMPLATE_KEYS as [string, ...string[]]).default('manual'),
@@ -149,8 +151,9 @@ export const EMAIL_TOOLS: EmailTool[] = [
       class: z.enum(['marketing', 'service', 'requested_service']).default('marketing'),
       kind: z.string().default('manual'),
       shop: z.string().optional().describe('The shop it would go out as: its opt-outs are left out. Default: the main shop.'),
+      channel: z.enum(['email', 'sms']).default('email').describe('sms: who a text would reach (SMS consent and a working number)'),
     },
-    handler: async (a) => previewSegment(a.segment, { class: a.class, kind: a.kind, brandId: (await shopRef(a.shop))?.id ?? null }),
+    handler: async (a) => previewSegment(a.segment, { class: a.class, kind: a.kind, brandId: (await shopRef(a.shop))?.id ?? null, channel: a.channel }),
   },
   {
     name: 'email_create_campaign',
@@ -170,6 +173,8 @@ export const EMAIL_TOOLS: EmailTool[] = [
           scheduledAt: a.scheduled_at ? new Date(a.scheduled_at) : null,
           sendWindowMinutes: a.send_window_minutes,
           brandId: (await shopRef(a.shop))?.id,
+          channel: a.channel,
+          bodyText: a.sms_text ?? null,
         },
         ctx.actor,
       );
@@ -184,6 +189,8 @@ export const EMAIL_TOOLS: EmailTool[] = [
     handler: async (a) =>
       campaigns().update(a.id, {
         ...(a.shop !== undefined ? { brandId: (await shopRef(a.shop))?.id ?? null } : {}),
+        ...(a.channel !== undefined ? { channel: a.channel } : {}),
+        ...(a.sms_text !== undefined ? { bodyText: a.sms_text } : {}),
         name: a.name,
         segment: a.segment,
         subject: a.subject,

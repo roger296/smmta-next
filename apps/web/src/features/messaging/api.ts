@@ -18,6 +18,7 @@ export interface Shop {
   logoUrl: string | null;
   theme: { accent?: string; button?: string };
   footerNote: string | null;
+  smsSender: string | null;
   digestEnabled: boolean;
   digestKind: 'materials' | 'categories';
   isActive: boolean;

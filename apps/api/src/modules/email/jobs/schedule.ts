@@ -8,6 +8,7 @@ import type { ScheduledJob } from '../../../worker/registry.js';
 
 export const EMAIL_SCHEDULED_JOBS: ScheduledJob[] = [
   { name: 'email-send', cron: '* * * * *', description: 'Every minute: send due email_sends rows within the rate limit' },
+  { name: 'sms-send', cron: '* * * * *', description: 'Every minute: send due SMS rows (refuses while SMS_SEND_MODE is unset)' },
   { name: 'email-campaigns-tick', cron: '* * * * *', description: 'Every minute: expand due campaigns into sends; close finished ones' },
   { name: 'email-digest-draft', cron: '*/15 * * * *', description: "Every 15 min: on the digest's draft day, after its draft time, create the week's digest (once)" },
   { name: 'email-new-product-rollup', cron: '*/15 * * * *', description: 'Every 15 min: after the roll-up time, one new-product alert campaign for the day (once)' },

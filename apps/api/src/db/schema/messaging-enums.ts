@@ -22,3 +22,4 @@ export const addressDeliverabilityEnum = pgEnum('address_deliverability', [
   'blocked',
 ]);
 
+export type AddressDeliverability = (typeof addressDeliverabilityEnum.enumValues)[number];

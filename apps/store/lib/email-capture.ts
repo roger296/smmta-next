@@ -14,8 +14,8 @@ import { eq } from 'drizzle-orm';
 import { cartItems } from '@/drizzle/schema';
 import { getDb } from './db';
 import { log } from './log';
-import { recordEmailConsent, reportEmailCart } from './smmta';
-import { CHECKOUT_MARKETING_LABEL, EMAIL_CHANNEL } from './email-copy';
+import { recordChannelConsent, recordEmailConsent, reportEmailCart } from './smmta';
+import { CHECKOUT_MARKETING_LABEL, CHECKOUT_SMS_LABEL, EMAIL_CHANNEL } from './email-copy';
 
 export interface EmailCartLine {
   productId: string;
@@ -28,6 +28,9 @@ export interface CaptureCheckoutEmailInput {
   email: string;
   /** The checkout tick box. Anything but `true` records transactional-only. */
   marketingOptIn?: boolean;
+  /** The "Text me offers" box; only `true` with a phone records anything. */
+  smsOptIn?: boolean;
+  phone?: string;
   ip?: string;
   userAgent?: string;
 }
@@ -70,6 +73,19 @@ export async function captureCheckoutEmail(
       userAgent: input.userAgent,
     }))();
 
+  const sms = (async () => {
+    if (input.smsOptIn !== true || !input.phone) return;
+    await recordChannelConsent({
+      email: input.email,
+      channel: 'sms',
+      phone: input.phone,
+      form: 'checkout',
+      wording: CHECKOUT_SMS_LABEL,
+      ip: input.ip,
+      userAgent: input.userAgent,
+    });
+  })();
+
   const cart = (async () => {
     const lines = await loadLines(input.cartId);
     if (lines.length === 0) return;
@@ -82,7 +98,10 @@ export async function captureCheckoutEmail(
   })();
 
   try {
-    const [consentResult, cartResult] = await Promise.allSettled([consent, cart]);
+    const [consentResult, cartResult, smsResult] = await Promise.allSettled([consent, cart, sms]);
+    if (smsResult.status === 'rejected') {
+      log.warn({ err: smsResult.reason, cartId: input.cartId }, 'SMS consent capture failed');
+    }
     if (consentResult.status === 'rejected') {
       log.warn({ err: consentResult.reason, cartId: input.cartId }, 'email consent capture failed');
     }

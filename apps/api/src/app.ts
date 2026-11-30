@@ -36,6 +36,7 @@ import { emailMcpRoutes } from './modules/email/mcp/server.js';
 import { recordRoute } from './modules/mcp/catalogue.js';
 import { emailAdminRoutes } from './modules/email/admin/email-admin.routes.js';
 import { messagingAdminRoutes } from './modules/messaging/messaging-admin.routes.js';
+import { twilioWebhookRoutes } from './modules/messaging/twilio.routes.js';
 import { storefrontEmailRoutes } from './modules/email/public/storefront-email.routes.js';
 import { registerStorefrontRequestId } from './modules/storefront/log.js';
 import { identityRoutes } from './modules/identity/identity.routes.js';
@@ -216,6 +217,9 @@ export async function buildApp() {
   await app.register(sendgridWebhookRoutes, { prefix: '/api/v1' });
   // The email runbook's address for the same webhook (one handler, one check).
   await app.register(sendgridWebhookRoutes, { prefix: '/api' });
+  // Twilio: SMS delivery reports and STOP / START replies (signature-checked).
+  await app.register(twilioWebhookRoutes, { prefix: '/api/v1' });
+  await app.register(twilioWebhookRoutes, { prefix: '/api' });
   await app.register(unsubscribeRoutes, { prefix: '/api/v1' });
   // Email system: public unsubscribe / preferences pages (no login; the token
   // is the key). At /email/* for the storefront's proxy, and /api/email/* so

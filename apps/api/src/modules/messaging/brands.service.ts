@@ -77,6 +77,10 @@ export interface BrandInput {
   digestEnabled?: boolean;
   digestKind?: 'materials' | 'categories';
   isActive?: boolean;
+  /** Twilio sender for texts: a Messaging Service SID (MG…) or a number. */
+  smsSender?: string | null;
+  /** Twilio WhatsApp sender (phase 5). */
+  whatsappSender?: string | null;
 }
 
 export async function createBrand(input: BrandInput, ex: Executor = getDb()): Promise<MessageBrand> {

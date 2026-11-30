@@ -6,11 +6,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const recordEmailConsent = vi.fn();
 const reportEmailCart = vi.fn();
-vi.mock('./smmta', () => ({ recordEmailConsent, reportEmailCart }));
+const recordChannelConsent = vi.fn();
+vi.mock('./smmta', () => ({ recordEmailConsent, reportEmailCart, recordChannelConsent }));
 vi.mock('./log', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
 const { captureCheckoutEmail, clientIp } = await import('./email-capture');
-const { CHECKOUT_MARKETING_LABEL, EMAIL_CHANNEL } = await import('./email-copy');
+const { CHECKOUT_MARKETING_LABEL, CHECKOUT_SMS_LABEL, EMAIL_CHANNEL } = await import('./email-copy');
 
 const CART_ID = '33333333-4444-4555-8666-777777777777';
 const PRODUCT_ID = '33333333-4444-4555-8666-888888888888';
@@ -20,6 +21,7 @@ const loadLines = vi.fn(async () => lines);
 beforeEach(() => {
   recordEmailConsent.mockReset().mockResolvedValue({ ok: true });
   reportEmailCart.mockReset().mockResolvedValue({ ok: true });
+  recordChannelConsent.mockReset().mockResolvedValue({ ok: true });
   loadLines.mockClear();
 });
 
@@ -51,6 +53,23 @@ describe('captureCheckoutEmail', () => {
     await captureCheckoutEmail({ cartId: CART_ID, email: 'a@example.com' }, loadLines);
     expect(recordEmailConsent).toHaveBeenNthCalledWith(1, expect.objectContaining({ granted: false }));
     expect(recordEmailConsent).toHaveBeenNthCalledWith(2, expect.objectContaining({ granted: false }));
+  });
+
+  it('records SMS consent only when the text box is ticked and a phone was given', async () => {
+    await captureCheckoutEmail({ cartId: CART_ID, email: 'a@example.com', smsOptIn: true, phone: '07700 900123', ip: '203.0.113.9' }, loadLines);
+    expect(recordChannelConsent).toHaveBeenCalledWith({
+      email: 'a@example.com',
+      channel: 'sms',
+      phone: '07700 900123',
+      form: 'checkout',
+      wording: CHECKOUT_SMS_LABEL,
+      ip: '203.0.113.9',
+      userAgent: undefined,
+    });
+    recordChannelConsent.mockClear();
+    await captureCheckoutEmail({ cartId: CART_ID, email: 'a@example.com', smsOptIn: true }, loadLines);
+    await captureCheckoutEmail({ cartId: CART_ID, email: 'a@example.com', smsOptIn: false, phone: '07700 900123' }, loadLines);
+    expect(recordChannelConsent).not.toHaveBeenCalled();
   });
 
   it('skips the basket report for an empty basket', async () => {

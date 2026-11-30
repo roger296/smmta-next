@@ -386,6 +386,13 @@
       "when": 1796034102990,
       "tag": "0054_message_audiences",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796037570304,
+      "tag": "0055_sms_campaign_text",
+      "breakpoints": true
     }
   ]
 }

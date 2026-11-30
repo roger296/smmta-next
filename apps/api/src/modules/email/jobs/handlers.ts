@@ -4,6 +4,7 @@
  * run does no harm.
  */
 import type { Logger } from 'pino';
+import { processSmsQueue } from '../../messaging/sms-sender.service.js';
 import { setHandler } from '../../../worker/handlers.js';
 import { processQueue } from '../services/sender.service.js';
 import { BackInStockService } from '../services/back-in-stock.service.js';
@@ -28,6 +29,16 @@ export function installEmailHandlers(logger: Logger): void {
     const res = await processQueue();
     if (res.refused) log.warn({ refused: res.refused }, 'email sender refused to run: EMAIL_SEND_MODE is not set');
     else if (res.sent + res.dropped + res.retried > 0) log.info(res, 'email sends processed');
+  });
+
+  let smsRefusalLogged = false;
+  setHandler('sms-send', async () => {
+    const res = await processSmsQueue();
+    // SMS ships off: say so once, not every minute.
+    if (res.refused) {
+      if (!smsRefusalLogged) log.info('SMS sender idle: SMS_SEND_MODE is not set');
+      smsRefusalLogged = true;
+    } else if (res.sent + res.dropped + res.retried > 0) log.info(res, 'SMS sends processed');
   });
 
   const verification = new VerificationService();

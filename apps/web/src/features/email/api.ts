@@ -68,6 +68,8 @@ export interface Campaign {
   variantOf: string | null;
   abWinner: string | null;
   brandId: string | null;
+  channel: 'email' | 'sms' | 'whatsapp';
+  bodyText: string | null;
 }
 
 export interface CampaignReport {
