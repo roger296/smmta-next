@@ -17,6 +17,7 @@ import type { FastifyInstance } from 'fastify';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { apiKeyAuth, getApiKeyContext } from '../../../shared/middleware/api-key.js';
+import { protectedResourceMetadataUrl } from '../../mcp/oauth.routes.js';
 import { audit } from '../services/operator.service.js';
 import { EMAIL_TOOLS, type ToolContext } from './tools.js';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -93,7 +94,13 @@ function summarise(result: unknown): string {
 }
 
 export async function emailMcpRoutes(app: FastifyInstance) {
-  app.post('/mcp', { preHandler: apiKeyAuth([]) }, async (request, reply) => {
+  // A 401 says where to sign in (RFC 9728), so claude.ai can start its OAuth
+  // flow (modules/mcp/oauth.routes.ts); a pasted key still works as before.
+  const pointToSignIn = async (_request: unknown, reply: import('fastify').FastifyReply, payload: unknown) => {
+    if (reply.statusCode === 401) reply.header('WWW-Authenticate', `Bearer resource_metadata="${protectedResourceMetadataUrl()}"`);
+    return payload;
+  };
+  app.post('/mcp', { preHandler: apiKeyAuth([]), onSend: pointToSignIn }, async (request, reply) => {
     const key = getApiKeyContext(request);
     const email = key.scopes.includes('email:mcp');
     const wantsAdmin = key.scopes.includes('admin:mcp');

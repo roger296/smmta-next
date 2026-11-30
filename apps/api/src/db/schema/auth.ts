@@ -117,3 +117,43 @@ export const mcpAudit = pgTable(
     createdIdx: index('mcp_audit_created_idx').on(t.createdAt),
   }),
 );
+
+/** Apps that registered themselves to sign in to the Claude connector
+ *  (OAuth 2.1 dynamic client registration, RFC 7591; docs/MCP-CONNECTOR.md).
+ *  Public clients: no secret, PKCE required. */
+export const oauthClients = pgTable(
+  'oauth_clients',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    clientId: varchar('client_id', { length: 64 }).notNull(),
+    clientName: varchar('client_name', { length: 200 }).notNull(),
+    redirectUris: text('redirect_uris').array().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    clientIdUnq: uniqueIndex('oauth_clients_client_id_unq').on(t.clientId),
+  }),
+);
+
+/** One-time sign-in codes (10 minutes), stored hashed. Exchanged once for a
+ *  connector key that acts as the person who signed in. */
+export const oauthCodes = pgTable(
+  'oauth_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    codeHash: varchar('code_hash', { length: 64 }).notNull(),
+    clientId: varchar('client_id', { length: 64 }).notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    redirectUri: text('redirect_uri').notNull(),
+    codeChallenge: varchar('code_challenge', { length: 128 }).notNull(),
+    scopes: text('scopes').array().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    codeHashUnq: uniqueIndex('oauth_codes_code_hash_unq').on(t.codeHash),
+  }),
+);

@@ -7,8 +7,9 @@ can do in the web UI, and nothing they can't.
 - **URL:** `POST https://admin.cleverdeals.net/api/mcp` (Streamable HTTP,
   stateless). This is the same endpoint as the email tools; a key sees the
   tools its scopes allow.
-- **Auth:** `Authorization: Bearer smmta_<prefix>_<secret>`, an API key with
-  the **`admin:mcp`** scope.
+- **Auth:** sign in with OAuth (what claude.ai does when you press
+  Connect), or `Authorization: Bearer smmta_<prefix>_<secret>`, an API key
+  with the **`admin:mcp`** scope (Claude Code and scripts).
 
 ## How it works
 
@@ -28,7 +29,42 @@ Each call is also written to **`mcp_audit`**: key prefix, user, tool, method,
 path and HTTP status. Bodies are not stored, because they can hold customer
 details; the routes' own records hold the detail.
 
-## Setting it up
+## Setting it up in claude.ai (sign in with OAuth)
+
+1. In claude.ai, open Settings → Connectors → **Add custom connector**, with
+   URL `https://admin.cleverdeals.net/api/mcp`. Leave the OAuth client ID
+   and secret empty: claude.ai registers itself.
+2. Press **Connect**. A CleverDeals page opens. Sign in with your admin
+   email and password, and tick what Claude may do:
+   - **Work in the whole admin as me** (`admin:mcp`);
+   - **Use the messaging tools** (`email:mcp`);
+   - **Approve email campaigns** (`email:approve`, off unless ticked).
+3. claude.ai is sent back with a one-time code (10 minutes). It exchanges the
+   code, with PKCE, for its token.
+
+**The token is a connector key**, issued to you with what you ticked. It is
+named `Claude (signed in <date and time>, …)`, and it doesn't expire. It
+appears in **Settings → Claude connector**, and you revoke it there. Every
+call is in `mcp_audit` as before.
+
+**How it works** (`apps/api/src/modules/mcp/oauth.routes.ts`):
+- the OAuth 2.1 authorisation-code flow with PKCE (S256 only);
+- the discovery documents (`/.well-known/oauth-protected-resource`,
+  `/.well-known/oauth-authorization-server`);
+- dynamic client registration (`/oauth/register`). Public clients only, with
+  https return addresses, or http on localhost;
+- the sign-in page (`/oauth/authorize`), limited to 20 attempts a minute per
+  address;
+- the token endpoint (`/oauth/token`).
+
+A 401 from `/api/mcp` names the discovery document
+(`WWW-Authenticate: Bearer resource_metadata="…"`), which is how claude.ai
+finds the sign-in. The addresses in it come from `CONNECTOR_PUBLIC_URL`, or
+from `APP_BASE_URL` when that is empty. In production they must be
+`https://admin.cleverdeals.net`. The admin's nginx passes `/oauth/` and those
+`/.well-known/` documents to the API.
+
+## Setting it up with a key (Claude Code, scripts)
 
 1. **Issue a key.** In the admin, open **Settings → Claude connector**, name
    the key, tick what Claude may do, and press **Issue key**. Copy the key: it
@@ -38,12 +74,7 @@ details; the routes' own records hold the detail.
    - *Messaging tools* adds `email:mcp` (docs/email/MCP.md).
    - *Approve email campaigns* adds `email:approve`. Without it, campaign
      approval stays with a person in Messaging, through MCP too.
-2. **Add it to Claude.** In claude.ai, open Settings → Connectors → **Add
-   custom connector**:
-   - URL: `https://admin.cleverdeals.net/api/mcp`
-   - Request header: `Authorization` = `Bearer <the key>`
-
-   In Claude Code:
+2. **Add it.** In Claude Code:
    `claude mcp add --transport http cleverdeals https://admin.cleverdeals.net/api/mcp --header "Authorization: Bearer <the key>"`
 3. **Revoke** a key on the same Settings page; access stops at once. A key
    also stops working if its user is deleted.
