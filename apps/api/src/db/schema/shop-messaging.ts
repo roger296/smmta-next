@@ -109,6 +109,9 @@ export const contactAddresses = pgTable(
     /** Where it came from: signup, order_delivery_address, import, admin. */
     source: varchar('source', { length: 64 }).notNull(),
     verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    /** The last message the person sent us on this address (WhatsApp's
+     *  24-hour reply window). */
+    lastInboundAt: timestamp('last_inbound_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -227,3 +230,32 @@ export const messageAudiences = pgTable(
 );
 
 export type MessageAudience = typeof messageAudiences.$inferSelect;
+
+/** WhatsApp message templates (spec section 8, phase 5): each one registered
+ *  with Meta through Twilio's Content API, here by its Content SID. Outside a
+ *  customer's 24-hour reply window, WhatsApp only delivers approved
+ *  templates; marketing must use a `marketing` one. `body` is the wording
+ *  with {{1}}, {{2}}… where the fill-ins go, for previews. */
+export const whatsappTemplates = pgTable(
+  'whatsapp_templates',
+  {
+    id: pk(),
+    companyId: companyId(),
+    /** The shop that registered it; null = any shop. */
+    brandId: uuid('brand_id').references(() => messageBrands.id, { onDelete: 'cascade' }),
+    name: varchar('name', { length: 120 }).notNull(),
+    contentSid: varchar('content_sid', { length: 64 }).notNull(),
+    category: varchar('category', { length: 16 }).notNull().default('marketing'),
+    language: varchar('language', { length: 16 }).notNull().default('en_GB'),
+    body: text('body').notNull(),
+    variables: integer('variables').notNull().default(0),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    sidUnq: uniqueIndex('whatsapp_templates_content_sid_unq').on(t.contentSid),
+  }),
+);
+
+export type WhatsappTemplate = typeof whatsappTemplates.$inferSelect;

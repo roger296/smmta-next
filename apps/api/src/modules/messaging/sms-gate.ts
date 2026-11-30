@@ -13,6 +13,10 @@
  * shared pause and gap (one marketing message per gap across every channel)
  * and no marketing on Sundays. Every text waits for the quiet window
  * (09:00–20:00 UK by default) — a deferral, never a drop.
+ *
+ * WhatsApp (phase 5) uses the same table and rules, on its own consent and
+ * number, plus WhatsApp's own: marketing only as an approved `marketing`
+ * template, and free text only inside the person's 24-hour reply window.
  */
 import type { EmailClass } from '../../db/schema/index.js';
 import type { AddressDeliverability, MessageConsentStatus } from '../../db/schema/index.js';
@@ -30,7 +34,9 @@ export type SmsGateReason =
   | 'paused'
   | 'gap'
   | 'sunday'
-  | 'quiet_hours';
+  | 'quiet_hours'
+  | 'outside_24h_window'
+  | 'needs_marketing_template';
 
 export type SmsGateResult = { ok: true } | { ok: false; reason: SmsGateReason; retryAt?: Date };
 
@@ -42,6 +48,12 @@ const ALLOWED: Record<EmailClass, readonly MessageConsentStatus[]> = {
 };
 
 export interface SmsGateInput {
+  /** sms (default) or whatsapp. */
+  channel?: 'sms' | 'whatsapp';
+  /** WhatsApp: the approved template being sent, if any. */
+  template?: { category: string } | null;
+  /** WhatsApp: when the person last messaged us (opens a 24-hour window). */
+  lastInboundAt?: Date | null;
   class: EmailClass;
   consent: MessageConsentStatus;
   number: { address: string; deliverability: AddressDeliverability } | null;
@@ -75,6 +87,14 @@ export function canSendSms(input: SmsGateInput): SmsGateResult {
   if (input.number.deliverability === 'blocked') return { ok: false, reason: 'number_blocked' };
   if (input.number.deliverability !== 'ok' && input.class !== 'order_required') return { ok: false, reason: 'number_invalid' };
   if (input.optedOutOfBrand && (input.class === 'marketing' || input.class === 'service')) return { ok: false, reason: 'brand_opt_out' };
+
+  if (input.channel === 'whatsapp') {
+    // Marketing only as an approved marketing template; anything else
+    // outside the person's 24-hour reply window only as a template too.
+    if (input.class === 'marketing' && input.template?.category !== 'marketing') return { ok: false, reason: 'needs_marketing_template' };
+    const windowOpen = input.lastInboundAt && now.getTime() - input.lastInboundAt.getTime() < 24 * HOUR_MS;
+    if (!input.template && !windowOpen) return { ok: false, reason: 'outside_24h_window' };
+  }
 
   if (input.class === 'marketing') {
     if (settings.marketing_paused) return { ok: false, reason: 'paused' };

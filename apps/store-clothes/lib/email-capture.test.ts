@@ -11,7 +11,7 @@ vi.mock('./smmta', () => ({ recordEmailConsent, reportEmailCart, recordChannelCo
 vi.mock('./log', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
 const { captureCheckoutEmail, clientIp } = await import('./email-capture');
-const { CHECKOUT_MARKETING_LABEL, CHECKOUT_SMS_LABEL, EMAIL_CHANNEL } = await import('./email-copy');
+const { CHECKOUT_MARKETING_LABEL, CHECKOUT_SMS_LABEL, CHECKOUT_WHATSAPP_LABEL, EMAIL_CHANNEL } = await import('./email-copy');
 
 const CART_ID = '33333333-4444-4555-8666-777777777777';
 const PRODUCT_ID = '33333333-4444-4555-8666-888888888888';
@@ -70,6 +70,12 @@ describe('captureCheckoutEmail', () => {
     await captureCheckoutEmail({ cartId: CART_ID, email: 'a@example.com', smsOptIn: true }, loadLines);
     await captureCheckoutEmail({ cartId: CART_ID, email: 'a@example.com', smsOptIn: false, phone: '07700 900123' }, loadLines);
     expect(recordChannelConsent).not.toHaveBeenCalled();
+  });
+
+  it('records WhatsApp consent from its own box', async () => {
+    await captureCheckoutEmail({ cartId: CART_ID, email: 'a@example.com', whatsappOptIn: true, phone: '07700 900123' }, loadLines);
+    expect(recordChannelConsent).toHaveBeenCalledTimes(1);
+    expect(recordChannelConsent).toHaveBeenCalledWith(expect.objectContaining({ channel: 'whatsapp', wording: CHECKOUT_WHATSAPP_LABEL }));
   });
 
   it('skips the basket report for an empty basket', async () => {

@@ -115,6 +115,7 @@ describe('calling every tool', () => {
 
     // Shops and audiences (docs/messaging phase 2).
     expect(Array.isArray(await call('email_get_shop_report', { days: 7 }))).toBe(true);
+    expect(Array.isArray(await call('email_list_whatsapp_templates'))).toBe(true);
     const shops = await call('email_list_shops');
     expect(Array.isArray(shops.shops)).toBe(true);
     const audienceName = `MCP audience ${Date.now()}`;

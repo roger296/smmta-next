@@ -33,6 +33,8 @@ import { AudiencesService } from '../../messaging/audiences.service.js';
 import { listCounts } from '../../messaging/backfill.service.js';
 import { defaultBrand, getBrand, listBrands } from '../../messaging/brands.service.js';
 import { MessagingConsentService } from '../../messaging/consent.service.js';
+import { getDb } from '../../../config/database.js';
+import { whatsappTemplates } from '../../../db/schema/index.js';
 
 export interface ToolContext {
   /** `claude`, or `mcp:<key prefix>` for a key allowed to approve. */
@@ -57,7 +59,9 @@ const campaignShape = {
   class: z.enum(['marketing', 'service', 'requested_service']).default('marketing'),
   segment: segmentSchema.default({}).describe('Who. Either the flat form {status, interests_any, interests_all, is_trade, last_order_within_days, last_order_older_than_days, engaged_within_days, source, lists_any, exclude_campaign_ids, contact_ids} or a rule tree: groups all / any / none of rules customer_of, connected_to, on_list, bought, interested_in, last_order, engaged, consent, has_address, received_campaign, trade, source, status, contact_ids, audience. E.g. {"all": [{"customer_of": "filament-store"}], "none": [{"customer_of": "clothes-shop"}]}'),
   shop: z.string().optional().describe('The shop it goes out as (slug, name or id; see email_list_shops). Its name, address, colours and links. Default: the main shop.'),
-  channel: z.enum(['email', 'sms']).default('email').describe('sms: a text message to people with SMS consent; give sms_text. SMS marketing always waits for a person to approve.'),
+  channel: z.enum(['email', 'sms', 'whatsapp']).default('email').describe('sms: a text message to people with SMS consent; give sms_text. whatsapp: an approved template to people with WhatsApp consent; give whatsapp_template and template_variables. SMS and WhatsApp marketing always wait for a person to approve.'),
+  whatsapp_template: z.string().optional().describe('A WhatsApp template, by name or id (see email_list_whatsapp_templates)'),
+  template_variables: z.array(z.string()).optional().describe("The template's fill-ins in order: {{1}}, {{2}}…"),
   sms_text: z.string().max(1000).optional().describe("An SMS campaign's text. The shop's name goes in front and \"Reply STOP to opt out\" at the end on marketing; keep it under ~120 characters for one message."),
   subject: z.string().default(''),
   preheader: z.string().optional(),
@@ -151,9 +155,16 @@ export const EMAIL_TOOLS: EmailTool[] = [
       class: z.enum(['marketing', 'service', 'requested_service']).default('marketing'),
       kind: z.string().default('manual'),
       shop: z.string().optional().describe('The shop it would go out as: its opt-outs are left out. Default: the main shop.'),
-      channel: z.enum(['email', 'sms']).default('email').describe('sms: who a text would reach (SMS consent and a working number)'),
+      channel: z.enum(['email', 'sms', 'whatsapp']).default('email').describe('sms / whatsapp: who a text or WhatsApp message would reach (that channel\'s consent and a working number)'),
     },
-    handler: async (a) => previewSegment(a.segment, { class: a.class, kind: a.kind, brandId: (await shopRef(a.shop))?.id ?? null, channel: a.channel }),
+    handler: async (a) =>
+      previewSegment(a.segment, {
+        class: a.class,
+        kind: a.kind,
+        brandId: (await shopRef(a.shop))?.id ?? null,
+        channel: a.channel,
+        template: a.channel === 'whatsapp' ? { category: a.class === 'marketing' ? 'marketing' : 'utility' } : null,
+      }),
   },
   {
     name: 'email_create_campaign',
@@ -175,6 +186,8 @@ export const EMAIL_TOOLS: EmailTool[] = [
           brandId: (await shopRef(a.shop))?.id,
           channel: a.channel,
           bodyText: a.sms_text ?? null,
+          templateId: (await templateRef(a.whatsapp_template))?.id ?? null,
+          templateVariables: a.template_variables ?? null,
         },
         ctx.actor,
       );
@@ -191,6 +204,8 @@ export const EMAIL_TOOLS: EmailTool[] = [
         ...(a.shop !== undefined ? { brandId: (await shopRef(a.shop))?.id ?? null } : {}),
         ...(a.channel !== undefined ? { channel: a.channel } : {}),
         ...(a.sms_text !== undefined ? { bodyText: a.sms_text } : {}),
+        ...(a.whatsapp_template !== undefined ? { templateId: (await templateRef(a.whatsapp_template))?.id ?? null } : {}),
+        ...(a.template_variables !== undefined ? { templateVariables: a.template_variables } : {}),
         name: a.name,
         segment: a.segment,
         subject: a.subject,
@@ -383,6 +398,13 @@ export const EMAIL_TOOLS: EmailTool[] = [
     },
   },
   {
+    name: 'email_list_whatsapp_templates',
+    description: 'The WhatsApp templates approved with Meta and registered here: name, shop, category (marketing / utility), wording with {{1}}… fill-ins, how many fill-ins, whether active. A WhatsApp campaign sends one of these. Read only.',
+    input: {},
+    handler: async () =>
+      (await getDb().select().from(whatsappTemplates)).map((t) => ({ id: t.id, name: t.name, shopId: t.brandId, category: t.category, body: t.body, variables: t.variables, active: t.isActive })),
+  },
+  {
     name: 'email_get_shop_report',
     description: 'Messages, opens, clicks, bounces and the orders and revenue credited to them over the last `days`, split by shop and channel. Orders count under their own recorded shop. Optional kind (manual, weekly_digest, abandoned_cart, …). Read only.',
     input: { days: z.number().int().min(1).max(730).default(30), kind: z.string().optional() },
@@ -406,6 +428,15 @@ export const EMAIL_TOOLS: EmailTool[] = [
     },
   },
 ];
+
+/** A WhatsApp template by name or id; undefined when none is given. */
+async function templateRef(ref: string | undefined) {
+  if (!ref) return undefined;
+  const all = await getDb().select().from(whatsappTemplates);
+  const t = all.find((x) => x.id === ref || x.name.toLowerCase() === ref.trim().toLowerCase());
+  if (!t) throw new Error(`no WhatsApp template "${ref}" (see email_list_whatsapp_templates)`);
+  return t;
+}
 
 /** A shop by slug, name or id; undefined when none is given. */
 async function shopRef(ref: string | undefined) {

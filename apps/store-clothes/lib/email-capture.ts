@@ -15,7 +15,7 @@ import { cartItems } from '@/drizzle/schema';
 import { getDb } from './db';
 import { log } from './log';
 import { recordChannelConsent, recordEmailConsent, reportEmailCart } from './smmta';
-import { CHECKOUT_MARKETING_LABEL, CHECKOUT_SMS_LABEL, EMAIL_CHANNEL } from './email-copy';
+import { CHECKOUT_MARKETING_LABEL, CHECKOUT_SMS_LABEL, CHECKOUT_WHATSAPP_LABEL, EMAIL_CHANNEL } from './email-copy';
 
 export interface EmailCartLine {
   productId: string;
@@ -30,6 +30,8 @@ export interface CaptureCheckoutEmailInput {
   marketingOptIn?: boolean;
   /** The "Text me offers" box; only `true` with a phone records anything. */
   smsOptIn?: boolean;
+  /** The WhatsApp box; the same rule. */
+  whatsappOptIn?: boolean;
   phone?: string;
   ip?: string;
   userAgent?: string;
@@ -86,6 +88,19 @@ export async function captureCheckoutEmail(
     });
   })();
 
+  const whatsapp = (async () => {
+    if (input.whatsappOptIn !== true || !input.phone) return;
+    await recordChannelConsent({
+      email: input.email,
+      channel: 'whatsapp',
+      phone: input.phone,
+      form: 'checkout',
+      wording: CHECKOUT_WHATSAPP_LABEL,
+      ip: input.ip,
+      userAgent: input.userAgent,
+    });
+  })();
+
   const cart = (async () => {
     const lines = await loadLines(input.cartId);
     if (lines.length === 0) return;
@@ -98,9 +113,12 @@ export async function captureCheckoutEmail(
   })();
 
   try {
-    const [consentResult, cartResult, smsResult] = await Promise.allSettled([consent, cart, sms]);
+    const [consentResult, cartResult, smsResult, waResult] = await Promise.allSettled([consent, cart, sms, whatsapp]);
     if (smsResult.status === 'rejected') {
       log.warn({ err: smsResult.reason, cartId: input.cartId }, 'SMS consent capture failed');
+    }
+    if (waResult.status === 'rejected') {
+      log.warn({ err: waResult.reason, cartId: input.cartId }, 'WhatsApp consent capture failed');
     }
     if (consentResult.status === 'rejected') {
       log.warn({ err: consentResult.reason, cartId: input.cartId }, 'email consent capture failed');

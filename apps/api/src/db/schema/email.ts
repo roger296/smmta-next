@@ -227,6 +227,9 @@ export const emailCampaigns = pgTable(
     /** An SMS campaign's text (docs/messaging phase 4); the shop's name and,
      *  on marketing, "Reply STOP to opt out" are added when sent. */
     bodyText: text('body_text'),
+    /** A WhatsApp campaign's template and its fill-ins (phase 5). */
+    templateId: uuid('template_id'),
+    templateVariables: jsonb('template_variables').$type<string[]>(),
     /** The shop the campaign is sent as (docs/messaging/SPEC.md 4.6). */
     brandId: uuid('brand_id'),
     channel: messageChannelEnum('channel').notNull().default('email'),

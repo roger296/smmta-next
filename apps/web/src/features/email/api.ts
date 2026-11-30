@@ -70,6 +70,8 @@ export interface Campaign {
   brandId: string | null;
   channel: 'email' | 'sms' | 'whatsapp';
   bodyText: string | null;
+  templateId: string | null;
+  templateVariables: string[] | null;
 }
 
 export interface CampaignReport {

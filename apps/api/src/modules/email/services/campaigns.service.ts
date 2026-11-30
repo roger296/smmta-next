@@ -27,6 +27,7 @@ import {
   type CampaignKind,
   type CampaignStatus,
   type EmailClass,
+  whatsappTemplates,
 } from '../../../db/schema/index.js';
 import type { Block } from '../templates/blocks.js';
 import { buildAudience, segmentSchema } from './audience.service.js';
@@ -65,10 +66,13 @@ export interface CampaignInput {
   /** The shop it is sent as (docs/messaging/SPEC.md 4.6). Defaults to the
    *  shop at STOREFRONT_BASE_URL. */
   brandId?: string | null;
-  /** email (default) or sms (docs/messaging phase 4). */
-  channel?: 'email' | 'sms';
+  /** email (default), sms (phase 4) or whatsapp (phase 5). */
+  channel?: 'email' | 'sms' | 'whatsapp';
   /** An SMS campaign's text. */
   bodyText?: string | null;
+  /** A WhatsApp campaign's template and fill-ins ({{1}}, {{2}}…). */
+  templateId?: string | null;
+  templateVariables?: string[] | null;
 }
 
 /** What a content builder returns per contact: blocks (+ optional subject)
@@ -157,9 +161,18 @@ export class CampaignsService {
         brandId: input.brandId ? await this.checkBrand(input.brandId) : input.brandId === null ? null : ((await defaultBrand())?.id ?? null),
         channel: input.channel ?? 'email',
         bodyText: input.bodyText ?? null,
+        templateId: input.templateId ?? null,
+        templateVariables: input.templateVariables ?? null,
       })
       .returning();
     return c!;
+  }
+
+  /** A WhatsApp campaign's template (undefined for other channels). */
+  private async templateFor(c: Campaign) {
+    if (c.channel !== 'whatsapp' || !c.templateId) return undefined;
+    const [t] = await this.db.select().from(whatsappTemplates).where(eq(whatsappTemplates.id, c.templateId));
+    return t;
   }
 
   /** A shop a campaign may be sent as: it exists and is active. */
@@ -201,6 +214,8 @@ export class CampaignsService {
         ...(brandId !== undefined ? { brandId } : {}),
         ...(patch.bodyText !== undefined ? { bodyText: patch.bodyText } : {}),
         ...(patch.channel !== undefined ? { channel: patch.channel } : {}),
+        ...(patch.templateId !== undefined ? { templateId: patch.templateId } : {}),
+        ...(patch.templateVariables !== undefined ? { templateVariables: patch.templateVariables } : {}),
         status: 'draft',
         approvedBy: null,
         approvedAt: null,
@@ -212,7 +227,7 @@ export class CampaignsService {
   }
 
   async audienceCount(c: Campaign, now = new Date()): Promise<number> {
-    return (await buildAudience(c.segment, { class: c.class, kind: c.kind, now, overrideGap: c.overrideGap, brandId: c.brandId, channel: c.channel === 'sms' ? 'sms' : 'email' })).length;
+    return (await buildAudience(c.segment, { class: c.class, kind: c.kind, now, overrideGap: c.overrideGap, brandId: c.brandId, channel: c.channel, template: await this.templateFor(c) })).length;
   }
 
   /**
@@ -224,6 +239,14 @@ export class CampaignsService {
     if (c.status !== 'draft') throw new CampaignError(`only a draft can be scheduled (this one is ${c.status})`, 'bad_state');
     if (c.channel === 'sms') {
       if (!c.bodyText?.trim()) throw new CampaignError('an SMS campaign needs its text', 'invalid');
+    } else if (c.channel === 'whatsapp') {
+      const t = await this.templateFor(c);
+      if (!t) throw new CampaignError('a WhatsApp campaign needs an approved template', 'invalid');
+      if (!t.isActive) throw new CampaignError(`the template ${t.name} is switched off`, 'invalid');
+      if (c.class === 'marketing' && t.category !== 'marketing') throw new CampaignError('WhatsApp marketing needs a marketing template', 'invalid');
+      if ((c.templateVariables ?? []).filter((v) => String(v).trim()).length < t.variables) {
+        throw new CampaignError(`the template needs ${t.variables} fill-in(s)`, 'invalid');
+      }
     } else if (c.class === 'marketing' && !c.subject.trim() && !['weekly_digest', 'new_product', 'automation'].includes(c.kind)) {
       throw new CampaignError('a marketing campaign needs a subject', 'invalid');
     }
@@ -236,7 +259,9 @@ export class CampaignsService {
     const needsApproval =
       c.channel === 'sms'
         ? c.class === 'marketing' && count > settings.sms.approval_threshold
-        : byClaude && c.class === 'marketing' && !STANDING_KINDS.includes(c.kind) && count > settings.approval_threshold;
+        : c.channel === 'whatsapp'
+          ? c.class === 'marketing' && count > settings.whatsapp.approval_threshold
+          : byClaude && c.class === 'marketing' && !STANDING_KINDS.includes(c.kind) && count > settings.approval_threshold;
     const [u] = await this.db
       .update(emailCampaigns)
       .set({
@@ -312,8 +337,8 @@ export class CampaignsService {
     const c = await this.get(id);
     if (!opts.contacts && c.status !== 'scheduled') throw new CampaignError(`only a scheduled campaign is expanded (this one is ${c.status})`, 'bad_state');
     const settings = await getEmailSettings();
-    const audience = opts.contacts ?? (await buildAudience(c.segment, { class: c.class, kind: c.kind, now, overrideGap: c.overrideGap, settings, brandId: c.brandId, channel: c.channel === 'sms' ? 'sms' : 'email' }));
-    const numbers = c.channel === 'sms' ? await smsNumbers(audience.map((a) => a.id)) : null;
+    const audience = opts.contacts ?? (await buildAudience(c.segment, { class: c.class, kind: c.kind, now, overrideGap: c.overrideGap, settings, brandId: c.brandId, channel: c.channel, template: await this.templateFor(c) }));
+    const numbers = c.channel === 'sms' || c.channel === 'whatsapp' ? await smsNumbers(audience.map((a) => a.id), c.channel) : null;
     const builder = builders.get(c.kind);
     const content = builder ? await builder(c, audience, now) : null;
 
@@ -332,8 +357,13 @@ export class CampaignsService {
         channel: c.channel,
         class: c.class,
         kind: c.kind === 'automation' ? (c.automationKey ?? 'automation') : c.kind,
-        templateKey: c.channel === 'sms' ? 'sms' : c.templateKey,
-        data: c.channel === 'sms' ? { text: c.bodyText ?? '' } : per ? { blocks: per.blocks, ...(per.subject ? { subject: per.subject } : {}), ...(per.data ?? {}) } : {},
+        templateKey: c.channel === 'email' ? c.templateKey : c.channel,
+        data:
+          c.channel === 'sms'
+            ? { text: c.bodyText ?? '' }
+            : c.channel === 'whatsapp'
+              ? { template: { id: c.templateId }, variables: c.templateVariables ?? [] }
+              : per ? { blocks: per.blocks, ...(per.subject ? { subject: per.subject } : {}), ...(per.data ?? {}) } : {},
         address: numbers?.get(contact.id)?.address ?? null,
         variant: opts.variant ?? null,
         idempotencyKey: `campaign:${c.id}:${contact.id}`,

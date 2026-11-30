@@ -16,6 +16,7 @@ function CampaignsPage() {
   const { data: shops } = useShops();
   const shopName = (id: string | null) => shops?.shops.find((s) => s.id === id)?.displayName ?? '—';
   const create = useEmailMutation(() => post<Campaign>('/email/campaigns', { name: `New campaign ${new Date().toLocaleDateString('en-GB')}`, subject: '' }));
+  const createWhatsapp = useEmailMutation(() => post<Campaign>('/email/campaigns', { name: `New WhatsApp ${new Date().toLocaleDateString('en-GB')}`, channel: 'whatsapp' }));
   const createSms = useEmailMutation(() => post<Campaign>('/email/campaigns', { name: `New SMS ${new Date().toLocaleDateString('en-GB')}`, channel: 'sms', bodyText: '' }));
   const approve = useEmailMutation((id: string) => post(`/email/campaigns/${id}/approve`));
   const rows = (data ?? []).filter((c) => !c.variantOf);
@@ -43,6 +44,7 @@ function CampaignsPage() {
         </select>
         <Button onClick={() => create.mutate(undefined, { onSuccess: (c) => navigate({ to: '/messaging/campaigns/$id', params: { id: c.id } }) })}>New campaign</Button>
         <Button variant="outline" onClick={() => createSms.mutate(undefined, { onSuccess: (c) => navigate({ to: '/messaging/campaigns/$id', params: { id: c.id } }) })}>New SMS campaign</Button>
+        <Button variant="outline" onClick={() => createWhatsapp.mutate(undefined, { onSuccess: (c) => navigate({ to: '/messaging/campaigns/$id', params: { id: c.id } }) })}>New WhatsApp campaign</Button>
       </div>
       <Card>
         <CardContent className="overflow-x-auto p-0">
@@ -53,7 +55,7 @@ function CampaignsPage() {
                 <tr key={c.id} className="border-b border-[var(--color-border)] last:border-0">
                   <td className="px-3 py-2"><Link to="/messaging/campaigns/$id" params={{ id: c.id }} className="underline">{c.name}</Link></td>
                   <td className="px-3 py-2">{shopName(c.brandId)}</td>
-                  <td className="px-3 py-2">{c.kind.replace('_', ' ')}{c.channel === 'sms' ? ' · SMS' : ''}</td>
+                  <td className="px-3 py-2">{c.kind.replace('_', ' ')}{c.channel === 'sms' ? ' · SMS' : c.channel === 'whatsapp' ? ' · WhatsApp' : ''}</td>
                   <td className="px-3 py-2"><CampaignBadge status={c.status} /></td>
                   <td className="px-3 py-2">{c.audienceCount ?? '—'}</td>
                   <td className="px-3 py-2">{fmtDate(c.scheduledAt)}</td>

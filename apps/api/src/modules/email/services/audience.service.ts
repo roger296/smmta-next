@@ -44,8 +44,10 @@ export interface AudienceOptions {
   settings?: EmailSettings;
   /** The shop it is sent as: its opt-outs are held back. */
   brandId?: string | null;
-  /** email (default) or sms: SMS has its own consent and gate. */
-  channel?: 'email' | 'sms';
+  /** email (default), sms or whatsapp: each has its own consent and gate. */
+  channel?: 'email' | 'sms' | 'whatsapp';
+  /** WhatsApp: the template's category (marketing needs a marketing one). */
+  template?: { category: string } | null;
 }
 
 export function policyFrom(s: EmailSettings): InterestPolicy {
@@ -116,26 +118,31 @@ async function optedOutOf(brandId: string | null | undefined, contactIds: string
 
 /** Every candidate with the SMS gate's verdict (docs/messaging phase 4). */
 async function judgeSms(candidates: Contact[], opts: AudienceOptions, now: Date, settings: EmailSettings) {
+  const channel = opts.channel === 'whatsapp' ? 'whatsapp' : 'sms';
   const ids = candidates.map((c) => c.id);
-  const numbers = await smsNumbers(ids);
+  const numbers = await smsNumbers(ids, channel);
   const consent = new Map<string, MessageConsentStatus>();
   const optedOut = new Set<string>();
   for (let i = 0; i < ids.length; i += 5000) {
     const chunk = ids.slice(i, i + 5000);
-    for (const r of await getDb().select().from(contactChannelConsent).where(and(eq(contactChannelConsent.channel, 'sms'), inArray(contactChannelConsent.contactId, chunk)))) {
+    for (const r of await getDb().select().from(contactChannelConsent).where(and(eq(contactChannelConsent.channel, channel), inArray(contactChannelConsent.contactId, chunk)))) {
       consent.set(r.contactId, r.status);
     }
     if (opts.brandId) {
       const rows = await getDb()
         .select({ id: contactBrandOptouts.contactId })
         .from(contactBrandOptouts)
-        .where(and(eq(contactBrandOptouts.brandId, opts.brandId), eq(contactBrandOptouts.channel, 'sms'), inArray(contactBrandOptouts.contactId, chunk)));
+        .where(and(eq(contactBrandOptouts.brandId, opts.brandId), eq(contactBrandOptouts.channel, channel), inArray(contactBrandOptouts.contactId, chunk)));
       for (const r of rows) optedOut.add(r.id);
     }
   }
   return candidates.map((c) => ({
     contact: c,
     verdict: canSendSms({
+      channel,
+      // A campaign always sends a template on WhatsApp; the window doesn't matter.
+      template: channel === 'whatsapp' ? (opts.template ?? null) : null,
+      lastInboundAt: numbers.get(c.id)?.lastInboundAt ?? null,
       class: opts.class,
       consent: consent.get(c.id) ?? 'none',
       number: numbers.get(c.id) ?? null,
@@ -152,7 +159,7 @@ async function judge(segmentIn: unknown, opts: AudienceOptions) {
   const now = opts.now ?? new Date();
   const settings = opts.settings ?? (await getEmailSettings());
   const candidates = await segmentContacts(segmentIn, now, settings);
-  if (opts.channel === 'sms') return judgeSms(candidates, opts, now, settings);
+  if (opts.channel === 'sms' || opts.channel === 'whatsapp') return judgeSms(candidates, opts, now, settings);
   const ids = candidates.map((c) => c.id);
   const streaks = opts.class === 'marketing' ? await unengagedStreaks(ids, settings.unengaged_limit) : new Map();
   const optedOut = await optedOutOf(opts.brandId, ids);
