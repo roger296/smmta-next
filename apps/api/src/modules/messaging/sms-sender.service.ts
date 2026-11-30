@@ -1,7 +1,10 @@
 /**
- * The SMS sender (docs/messaging/SPEC.md phase 4). Run by the every-minute
- * `sms-send` job, beside the email sender, on the same queue (`email_sends`)
- * but only its `channel = 'sms'` rows.
+ * The SMS and WhatsApp sender (docs/messaging/SPEC.md phases 4 and 5). Run by
+ * the every-minute `sms-send` and `whatsapp-send` jobs, beside the email
+ * sender, on the same queue (`email_sends`), each on its own channel's rows.
+ * WhatsApp rows carry either a template ({ template: { id }, variables }) or
+ * free text ({ text }), which WhatsApp only takes inside the person's
+ * 24-hour reply window.
  *
  *  1. Refuses to run when SMS_SEND_MODE is unset — the channel ships off.
  *  2. Takes tokens from its own bucket (settings.sms.rate_per_minute).
@@ -21,7 +24,7 @@
 import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { getDb } from '../../config/database.js';
 import { getEnv } from '../../config/env.js';
-import { contactAddresses, emailContacts, emailSends } from '../../db/schema/index.js';
+import { contactAddresses, emailContacts, emailSends, whatsappTemplates } from '../../db/schema/index.js';
 import type { EmailSend } from '../email/services/sends.service.js';
 import { takeTokens } from '../email/lib/rate-limit.js';
 import { getEmailSettings } from '../email/services/settings.service.js';
@@ -54,32 +57,54 @@ export interface SmsProcessOptions {
   mode?: ChannelSendMode | null;
   /** Only these rows (tests: the queue is shared with other suites). */
   ids?: string[];
+  /** sms (default) or whatsapp. */
+  channel?: PhoneChannel;
 }
+
+export type PhoneChannel = 'sms' | 'whatsapp';
 
 let defaultTransport: SmsTransport | undefined;
 export function setSmsTransportForTests(t: SmsTransport | undefined): void {
   defaultTransport = t;
 }
 
-/** Each contact's SMS number: a working one first, else the latest. */
-export async function smsNumbers(contactIds: string[]) {
-  const out = new Map<string, { address: string; deliverability: (typeof contactAddresses.$inferSelect)['deliverability'] }>();
+/** Each contact's number on a channel: a working one first, else the latest. */
+export async function smsNumbers(contactIds: string[], channel: PhoneChannel = 'sms') {
+  const out = new Map<string, { address: string; deliverability: (typeof contactAddresses.$inferSelect)['deliverability']; lastInboundAt: Date | null }>();
   for (let i = 0; i < contactIds.length; i += 5000) {
     const rows = await getDb()
-      .select({ contactId: contactAddresses.contactId, address: contactAddresses.address, deliverability: contactAddresses.deliverability })
+      .select({ contactId: contactAddresses.contactId, address: contactAddresses.address, deliverability: contactAddresses.deliverability, lastInboundAt: contactAddresses.lastInboundAt })
       .from(contactAddresses)
-      .where(and(eq(contactAddresses.channel, 'sms'), inArray(contactAddresses.contactId, contactIds.slice(i, i + 5000))))
+      .where(and(eq(contactAddresses.channel, channel), inArray(contactAddresses.contactId, contactIds.slice(i, i + 5000))))
       .orderBy(sql`(${contactAddresses.deliverability} = 'ok') desc`, desc(contactAddresses.isPrimary), desc(contactAddresses.updatedAt));
-    for (const r of rows) if (!out.has(r.contactId)) out.set(r.contactId, { address: r.address, deliverability: r.deliverability });
+    for (const r of rows) if (!out.has(r.contactId)) out.set(r.contactId, { address: r.address, deliverability: r.deliverability, lastInboundAt: r.lastInboundAt });
   }
   return out;
 }
 
-const onAllowlist = (number: string) => allowlistFor('sms').map((n) => normalisePhone(n)).filter(Boolean).includes(number);
+const onAllowlist = (channel: PhoneChannel, number: string) => allowlistFor(channel).map((n) => normalisePhone(n)).filter(Boolean).includes(number);
+
+/** A WhatsApp row's template and fill-ins, or null for free text. */
+async function templateOf(data: Record<string, unknown>) {
+  const ref = (data.template as { id?: string } | undefined)?.id;
+  if (!ref) return null;
+  const [t] = await getDb().select().from(whatsappTemplates).where(eq(whatsappTemplates.id, ref));
+  return t ?? undefined;
+}
+
+/** The template's wording with its fill-ins, for the record. */
+export function fillTemplate(body: string, variables: string[]): string {
+  return body.replace(/\{\{(\d+)\}\}/g, (_m, n: string) => variables[Number(n) - 1] ?? `{{${n}}}`);
+}
+
+export async function processWhatsAppQueue(opts: Omit<SmsProcessOptions, 'channel'> = {}): Promise<SmsProcessResult> {
+  return processSmsQueue({ ...opts, channel: 'whatsapp' });
+}
 
 export async function processSmsQueue(opts: SmsProcessOptions = {}): Promise<SmsProcessResult> {
+  const channel: PhoneChannel = opts.channel ?? 'sms';
   const result: SmsProcessResult = { sent: 0, dropped: 0, retried: 0, deferred: 0 };
-  const mode = opts.mode === undefined ? sendModeFor('sms') : opts.mode;
+  const mode = opts.mode === undefined ? sendModeFor(channel) : opts.mode;
   if (!mode) return { ...result, refused: 'send_mode_unset' };
   const now = opts.now ?? new Date();
   const db = getDb();
@@ -88,16 +113,17 @@ export async function processSmsQueue(opts: SmsProcessOptions = {}): Promise<Sms
   const [{ due } = { due: 0 }] = await db
     .select({ due: sql<number>`count(*)::int` })
     .from(emailSends)
-    .where(and(eq(emailSends.status, 'queued'), eq(emailSends.channel, 'sms'), lte(emailSends.notBefore, now), opts.ids ? inArray(emailSends.id, opts.ids) : undefined));
+    .where(and(eq(emailSends.status, 'queued'), eq(emailSends.channel, channel), lte(emailSends.notBefore, now), opts.ids ? inArray(emailSends.id, opts.ids) : undefined));
   if (due === 0) return result;
   const limit = Math.min(opts.limit ?? 100, 100);
-  const tokens = await takeTokens(Math.min(due, limit), settings.sms.rate_per_minute * 60, now, 'sms');
+  const perMinute = channel === 'whatsapp' ? settings.whatsapp.rate_per_minute : settings.sms.rate_per_minute;
+  const tokens = await takeTokens(Math.min(due, limit), perMinute * 60, now, channel);
   if (tokens === 0) return result;
 
   const leased = await db.transaction(async (tx) => {
     const ids = await tx.execute(sql`
       SELECT id FROM email_sends
-      WHERE status = 'queued' AND channel = 'sms' AND not_before <= ${now}
+      WHERE status = 'queued' AND channel = ${channel} AND not_before <= ${now}
         ${opts.ids ? sql`AND id = ANY(${sql.param(opts.ids)}::uuid[])` : sql``}
       ORDER BY not_before, created_at
       LIMIT ${tokens}
@@ -112,7 +138,7 @@ export async function processSmsQueue(opts: SmsProcessOptions = {}): Promise<Sms
   });
 
   const transport = opts.transport ?? defaultTransport ?? new TwilioSmsTransport();
-  const numbers = await smsNumbers([...new Set(leased.map((s) => s.contactId))]);
+  const numbers = await smsNumbers([...new Set(leased.map((s) => s.contactId))], channel);
   const env = getEnv();
   const main = await shopAtStorefrontUrl();
 
@@ -128,11 +154,21 @@ export async function processSmsQueue(opts: SmsProcessOptions = {}): Promise<Sms
     }
     // The contact's working number now (it may have changed since queueing).
     const number = numbers.get(send.contactId) ?? null;
+    const data = (send.data ?? {}) as Record<string, unknown>;
+    const template = channel === 'whatsapp' ? await templateOf(data) : null;
+    if (template === undefined || (template && !template.isActive)) {
+      await finish({ status: 'dropped', dropReason: 'render_failed', error: 'the WhatsApp template is missing or switched off' });
+      result.dropped++;
+      continue;
+    }
     const verdict = canSendSms({
+      channel,
+      template,
+      lastInboundAt: number?.lastInboundAt ?? null,
       class: send.class,
-      consent: await consent.getStatus(contact.id, 'sms'),
+      consent: await consent.getStatus(contact.id, channel),
       number,
-      optedOutOfBrand: await consent.isOptedOut(contact.id, send.brandId, 'sms'),
+      optedOutOfBrand: await consent.isOptedOut(contact.id, send.brandId, channel),
       lastMarketingAt: contact.lastMarketingAt,
       now,
       settings,
@@ -146,32 +182,47 @@ export async function processSmsQueue(opts: SmsProcessOptions = {}): Promise<Sms
         await finish({ notBefore: new Date(now.getTime() + 15 * MINUTE_MS), attempts: send.attempts - 1 });
         result.deferred++;
       } else {
-        await finish({ status: 'dropped', dropReason: `sms_${verdict.reason}` });
+        await finish({ status: 'dropped', dropReason: `${channel}_${verdict.reason}` });
         result.dropped++;
       }
       continue;
     }
     const to = number!.address;
-    if (mode === 'allowlist' && !onAllowlist(to)) {
+    if (mode === 'allowlist' && !onAllowlist(channel, to)) {
       await finish({ status: 'dropped', dropReason: 'not_in_allowlist', address: to });
       result.dropped++;
       continue;
     }
 
     const shop = (await getBrand(send.brandId)) ?? main;
-    const text = typeof (send.data as { text?: unknown }).text === 'string' ? ((send.data as { text: string }).text) : '';
-    if (!text.trim()) {
-      await finish({ status: 'dropped', dropReason: 'render_failed', error: 'an SMS with no text' });
+    const variables = Array.isArray(data.variables) ? (data.variables as unknown[]).map(String) : [];
+    const text = typeof data.text === 'string' ? data.text : '';
+    if (!template && !text.trim()) {
+      await finish({ status: 'dropped', dropReason: 'render_failed', error: `a ${channel === 'sms' ? 'text' : 'WhatsApp message'} with no text` });
       result.dropped++;
       continue;
     }
-    const body = composeSms({ shopName: shop?.displayName ?? 'CleverDeals', text, marketing: send.class === 'marketing' });
+    // WhatsApp templates carry their own wording (Meta-approved); free text
+    // gets the shop's name like a text, and WhatsApp has its own opt-out.
+    const body = template
+      ? fillTemplate(template.body, variables)
+      : composeSms({ shopName: shop?.displayName ?? 'CleverDeals', text, marketing: channel === 'sms' && send.class === 'marketing' });
+    const sender = channel === 'whatsapp' ? (shop?.whatsappSender ?? null) : (shop?.smsSender ?? null);
 
     try {
       const sid =
         mode === 'sandbox'
           ? `sandbox-${send.id}`
-          : (await transport.send({ to, body, sender: shop?.smsSender ?? null, statusCallback: env.TWILIO_WEBHOOK_URL || undefined })).sid;
+          : (
+              await transport.send({
+                channel,
+                to,
+                body,
+                sender,
+                statusCallback: env.TWILIO_WEBHOOK_URL || undefined,
+                ...(template ? { contentSid: template.contentSid, contentVariables: Object.fromEntries(variables.map((v, i) => [String(i + 1), v])) } : {}),
+              })
+            ).sid;
       const sentAt = new Date();
       await finish({ status: 'sent', sentAt, providerMessageId: sid, address: to, subject: body.slice(0, 200), error: null });
       if (send.class === 'marketing') await db.update(emailContacts).set({ lastMarketingAt: sentAt }).where(eq(emailContacts.id, contact.id));
@@ -183,13 +234,13 @@ export async function processSmsQueue(opts: SmsProcessOptions = {}): Promise<Sms
         await db
           .update(contactAddresses)
           .set({ deliverability: dead, updatedAt: new Date() })
-          .where(and(eq(contactAddresses.channel, 'sms'), eq(contactAddresses.address, to)));
+          .where(and(eq(contactAddresses.channel, channel), eq(contactAddresses.address, to)));
       }
       if (tw.retryable && !dead && send.attempts <= RETRY_MINUTES.length) {
         await finish({ notBefore: new Date(now.getTime() + RETRY_MINUTES[send.attempts - 1]! * MINUTE_MS), error: tw.message });
         result.retried++;
       } else {
-        await finish({ status: 'dropped', dropReason: dead ? `sms_number_${dead}` : tw.retryable ? 'provider_retries_exhausted' : 'provider_rejected', error: `${tw.code ?? ''} ${tw.message}`.trim() });
+        await finish({ status: 'dropped', dropReason: dead ? `${channel}_number_${dead}` : tw.retryable ? 'provider_retries_exhausted' : 'provider_rejected', error: `${tw.code ?? ''} ${tw.message}`.trim() });
         result.dropped++;
       }
     }

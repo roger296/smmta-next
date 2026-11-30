@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { patch, post, put, useEmailMutation } from '@/features/email/api';
 import { Field, errorText, selectClass } from '@/features/email/ui';
-import { useChannelModes, useLists, useShopReport, useShops, type Shop } from '@/features/messaging/api';
+import { useChannelModes, useLists, useShopReport, useShops, useWhatsappTemplates, type Shop } from '@/features/messaging/api';
 
 /**
  * Shops and lists (docs/messaging/SPEC.md 4.1, D2, D3). Each shop sends under
@@ -14,7 +14,7 @@ import { useChannelModes, useLists, useShopReport, useShops, type Shop } from '@
  */
 export const Route = createFileRoute('/_authed/messaging/shops/')({ component: ShopsPage });
 
-type ShopForm = Partial<Pick<Shop, 'displayName' | 'fromName' | 'fromEmail' | 'replyTo' | 'baseUrl' | 'logoUrl' | 'footerNote' | 'isActive' | 'digestEnabled' | 'digestKind' | 'smsSender'>> & { accent?: string; button?: string };
+type ShopForm = Partial<Pick<Shop, 'displayName' | 'fromName' | 'fromEmail' | 'replyTo' | 'baseUrl' | 'logoUrl' | 'footerNote' | 'isActive' | 'digestEnabled' | 'digestKind' | 'smsSender' | 'whatsappSender'>> & { accent?: string; button?: string };
 
 function ShopEditor({ shop }: { shop: Shop }) {
   const [f, setF] = useState<ShopForm>({});
@@ -31,6 +31,7 @@ function ShopEditor({ shop }: { shop: Shop }) {
       logoUrl: f.logoUrl || null,
       footerNote: f.footerNote || null,
       smsSender: f.smsSender || null,
+      whatsappSender: f.whatsappSender || null,
       isActive: f.isActive,
       digestEnabled: f.digestEnabled,
       digestKind: f.digestKind,
@@ -60,6 +61,7 @@ function ShopEditor({ shop }: { shop: Shop }) {
         {text('button', 'Button colour', 'Optional, e.g. #E8537A')}
         {text('footerNote', 'Footer note', 'Optional line above the legal footer')}
         {text('smsSender', 'SMS sender', 'Twilio Messaging Service SID (MG…) or sending number; texts need one')}
+        {text('whatsappSender', 'WhatsApp sender', 'Twilio Messaging Service SID (MG…) or the WhatsApp sender number')}
         <Field label="Weekly digest">
           <select aria-label="Weekly digest" className={selectClass} value={f.digestEnabled ? (f.digestKind ?? 'materials') : 'off'} onChange={(e) => setF({ ...f, digestEnabled: e.target.value !== 'off', ...(e.target.value !== 'off' ? { digestKind: e.target.value as 'materials' | 'categories' } : {}) })}>
             <option value="off">Off</option>
@@ -99,6 +101,54 @@ function AddShop({ channels }: { channels: Array<{ id: string; slug: string; nam
           <Button size="sm" disabled={!f.channelId || !f.displayName || add.isPending} onClick={() => add.mutate(undefined)}>Add shop</Button>
           {add.error && <span className="text-sm text-red-600">{errorText(add.error)}</span>}
         </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function TemplatesCard() {
+  const { data: templates } = useWhatsappTemplates();
+  const { data: shops } = useShops();
+  const [f, setF] = useState({ name: '', contentSid: '', category: 'marketing', body: '', brandId: '' });
+  const add = useEmailMutation(() => post('/messaging/whatsapp-templates', { ...f, brandId: f.brandId || null }));
+  const toggle = useEmailMutation((v: { id: string; isActive: boolean }) => patch(`/messaging/whatsapp-templates/${v.id}`, { isActive: v.isActive }));
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">WhatsApp templates</CardTitle></CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        <p className="text-[var(--color-muted-foreground)]">
+          Create and submit each template in Twilio (Content Template Builder) for Meta's approval, then add it here with its Content SID. Write its wording with {'{{1}}'}, {'{{2}}'}… where the fill-ins go.
+        </p>
+        <table className="w-full">
+          <thead><tr className="text-left"><th>Name</th><th>Shop</th><th>Category</th><th>Wording</th><th /></tr></thead>
+          <tbody>
+            {(templates ?? []).map((t) => (
+              <tr key={t.id} className="border-t border-[var(--color-border)] align-top">
+                <td className="py-1">{t.name}</td>
+                <td>{shops?.shops.find((s) => s.id === t.brandId)?.displayName ?? 'Any shop'}</td>
+                <td>{t.category}</td>
+                <td className="max-w-md whitespace-pre-wrap">{t.body}</td>
+                <td><Button size="sm" variant="ghost" onClick={() => toggle.mutate({ id: t.id, isActive: !t.isActive })}>{t.isActive ? 'Switch off' : 'Switch on'}</Button></td>
+              </tr>
+            ))}
+            {(templates ?? []).length === 0 && <tr><td colSpan={5} className="py-2 text-[var(--color-muted-foreground)]">None yet.</td></tr>}
+          </tbody>
+        </table>
+        <div className="grid gap-2 md:grid-cols-2">
+          <Input aria-label="Template name" placeholder="Name, e.g. Winter sale" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+          <Input aria-label="Content SID" placeholder="Content SID (HX…)" value={f.contentSid} onChange={(e) => setF({ ...f, contentSid: e.target.value })} />
+          <select aria-label="Template category" className={selectClass} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>
+            <option value="marketing">Marketing</option>
+            <option value="utility">Utility (orders, requested alerts)</option>
+          </select>
+          <select aria-label="Template shop" className={selectClass} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value })}>
+            <option value="">Any shop</option>
+            {(shops?.shops ?? []).map((s) => <option key={s.id} value={s.id}>{s.displayName}</option>)}
+          </select>
+          <Input aria-label="Template wording" className="md:col-span-2" placeholder="Wording, e.g. Hi {{1}}, our winter sale starts today: {{2}}" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />
+        </div>
+        <Button size="sm" disabled={!f.name || !f.contentSid || !f.body || add.isPending} onClick={() => add.mutate(undefined, { onSuccess: () => setF({ name: '', contentSid: '', category: 'marketing', body: '', brandId: '' }) })}>Add template</Button>
+        {(add.error || toggle.error) && <p className="text-red-600">{errorText(add.error ?? toggle.error)}</p>}
       </CardContent>
     </Card>
   );
@@ -187,6 +237,7 @@ function ShopsPage() {
       <ReportCard />
       {data.shops.map((s) => <ShopEditor key={s.id} shop={s} />)}
       <AddShop channels={data.channelsWithoutShop} />
+      <TemplatesCard />
       <ListsCard />
     </div>
   );

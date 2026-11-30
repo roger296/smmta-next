@@ -17,7 +17,7 @@ import {
   type Campaign,
 } from '@/features/email/api';
 import { CampaignBadge, Field, selectClass, errorText } from '@/features/email/ui';
-import { useShops, type AudiencePreview } from '@/features/messaging/api';
+import { fillTemplate, useShops, useWhatsappTemplates, type AudiencePreview } from '@/features/messaging/api';
 import { AudienceBuilder } from '@/features/messaging/audience-builder';
 import { composeSms, smsLength } from '@/features/messaging/sms';
 import { useQuery } from '@tanstack/react-query';
@@ -80,6 +80,30 @@ function BlockEditor({ block, onChange, onRemove }: { block: Block; onChange: (b
   );
 }
 
+function WhatsappEditor({ templateId, variables, brandId, marketing, disabled, onChange }: { templateId: string | null; variables: string[]; brandId: string | null; marketing: boolean; disabled: boolean; onChange: (templateId: string | null, variables: string[]) => void }) {
+  const { data: templates } = useWhatsappTemplates();
+  const usable = (templates ?? []).filter((t) => (t.isActive || t.id === templateId) && (!t.brandId || t.brandId === brandId) && (!marketing || t.category === 'marketing'));
+  const t = (templates ?? []).find((x) => x.id === templateId);
+  return (
+    <div className="space-y-2">
+      <Field label="Template" hint="WhatsApp only delivers templates approved by Meta. Add them under Shops and lists.">
+        <select aria-label="WhatsApp template" className={selectClass} value={templateId ?? ''} disabled={disabled} onChange={(e) => onChange(e.target.value || null, [])}>
+          <option value="">Choose…</option>
+          {usable.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.category})</option>)}
+        </select>
+      </Field>
+      {t &&
+        Array.from({ length: t.variables }, (_, i) => (
+          <Field key={i} label={`Fill-in {{${i + 1}}}`}>
+            <Input aria-label={`Fill-in ${i + 1}`} value={variables[i] ?? ''} disabled={disabled} onChange={(e) => { const next = [...variables]; next[i] = e.target.value; onChange(t.id, next); }} />
+          </Field>
+        ))}
+      {t && <p data-testid="whatsapp-preview" className="whitespace-pre-wrap rounded-md border border-[var(--color-border)] p-2 text-sm">{fillTemplate(t.body, variables)}</p>}
+      {usable.length === 0 && <p className="text-xs text-[var(--color-muted-foreground)]">No {marketing ? 'marketing ' : ''}templates for this shop yet.</p>}
+    </div>
+  );
+}
+
 function SmsEditor({ value, onChange, disabled, shopName, marketing }: { value: string; onChange: (v: string) => void; disabled: boolean; shopName: string; marketing: boolean }) {
   const sent = composeSms(shopName, value || '…', marketing);
   const len = smsLength(sent);
@@ -123,7 +147,7 @@ function CampaignPage() {
         class: data!.campaign.class,
         kind: data!.campaign.kind,
         brandId: form.brandId ?? null,
-        channel: data!.campaign.channel === 'sms' ? 'sms' : 'email',
+        channel: data!.campaign.channel,
       }),
     retry: false,
     enabled: Boolean(data),
@@ -139,6 +163,7 @@ function CampaignPage() {
       brandId: form.brandId ?? null,
       content: form.content,
       ...(data?.campaign.channel === 'sms' ? { bodyText: form.bodyText ?? '' } : {}),
+      ...(data?.campaign.channel === 'whatsapp' ? { templateId: form.templateId ?? null, templateVariables: form.templateVariables ?? [] } : {}),
       scheduledAt: form.scheduledAt ? new Date(form.scheduledAt).toISOString() : null,
       sendWindowMinutes: Number(form.sendWindowMinutes ?? 0),
       subjectB: form.abOn ? form.subjectB : '',
@@ -168,7 +193,16 @@ function CampaignPage() {
           <CardHeader><CardTitle className="text-base">Message</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             <Field label="Name"><Input value={form.name ?? ''} disabled={!editable} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-            {c.channel === 'sms' ? (
+            {c.channel === 'whatsapp' ? (
+              <WhatsappEditor
+                templateId={form.templateId ?? null}
+                variables={form.templateVariables ?? []}
+                brandId={form.brandId ?? null}
+                marketing={c.class === 'marketing'}
+                disabled={!editable}
+                onChange={(templateId, templateVariables) => setForm({ ...form, templateId, templateVariables })}
+              />
+            ) : c.channel === 'sms' ? (
               <SmsEditor
                 value={form.bodyText ?? ''}
                 disabled={!editable}
@@ -213,8 +247,8 @@ function CampaignPage() {
               {count.isFetching
                 ? 'Counting…'
                 : count.data
-                  ? c.channel === 'sms'
-                    ? `${count.data.count} people with SMS consent and a working number, after the marketing gap and the shop's opt-outs.`
+                  ? c.channel === 'sms' || c.channel === 'whatsapp'
+                    ? `${count.data.count} people with ${c.channel === 'sms' ? 'SMS' : 'WhatsApp'} consent and a working number, after the marketing gap and the shop's opt-outs.`
                     : `${count.data.count} contacts after consent, deliverability, the marketing gap and the shop's opt-outs.`
                   : ''}
             </p>
@@ -239,7 +273,7 @@ function CampaignPage() {
             </div>
             {(save.error || action.error) && <p className="text-sm text-red-600">{errorText(save.error ?? action.error)}</p>}
             {save.isSuccess && !save.error && <p className="text-sm">Saved.</p>}
-            {c.channel !== 'sms' && <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-border)] pt-3">
+            {c.channel === 'email' && <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-border)] pt-3">
               <Input aria-label="Test address" placeholder="Test address (allowlist only)" value={testTo} onChange={(e) => setTestTo(e.target.value)} className="w-64" />
               <Button size="sm" variant="outline" disabled={!testTo} onClick={() => action.mutate({ path: 'test-send', body: { emails: [testTo] } })}>Send test</Button>
               <span className="text-xs text-[var(--color-muted-foreground)]">Mode: {overview?.sendMode}{overview?.sendMode === 'sandbox' ? ' — SendGrid delivers nothing' : ''}</span>
@@ -247,6 +281,11 @@ function CampaignPage() {
             {c.channel === 'sms' && (
               <p className="border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-muted-foreground)]">
                 SMS marketing always waits for a person to approve it. To try it first, run SMS in allowlist mode (SMS_SEND_MODE=allowlist) with your own number in SMS_TEST_ALLOWLIST.
+              </p>
+            )}
+            {c.channel === 'whatsapp' && (
+              <p className="border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-muted-foreground)]">
+                WhatsApp marketing always waits for a person to approve it. To try it first, run WhatsApp in allowlist mode (WHATSAPP_SEND_MODE=allowlist) with your own number in WHATSAPP_TEST_ALLOWLIST.
               </p>
             )}
           </CardContent>

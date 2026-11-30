@@ -19,12 +19,15 @@
  *  PUT   /messaging/contacts/:id/opt-outs opt a contact out of (or back into) a shop
  *  PUT   /messaging/contacts/:id/consent  change SMS / WhatsApp consent (reason + confirm)
  *  GET   /messaging/reports?days=30&kind= messages, engagement and sales by shop and channel
+ *  GET   /messaging/whatsapp-templates    WhatsApp templates (approved with Meta, by Content SID)
+ *  POST  /messaging/whatsapp-templates    add one
+ *  PATCH /messaging/whatsapp-templates/:id edit one, or switch it off
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { asc, eq, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../../config/database.js';
-import { channels, contactLists } from '../../db/schema/index.js';
+import { channels, contactLists, whatsappTemplates } from '../../db/schema/index.js';
 import { getSingletonCompanyId } from '../../shared/auth/company.js';
 import { getAuthUser, requireAuth } from '../../shared/middleware/auth.js';
 import { previewSegment } from '../email/services/audience.service.js';
@@ -73,6 +76,12 @@ const shopBody = z.object({
   digestEnabled: z.boolean().optional(),
   digestKind: z.enum(['materials', 'categories']).optional(),
   isActive: z.boolean().optional(),
+  whatsappSender: z
+    .string()
+    .trim()
+    .regex(/^(MG[0-9a-fA-F]{32}|\+[1-9]\d{6,14})$/, 'a Messaging Service SID (MG…) or the +44… WhatsApp sender number')
+    .nullable()
+    .optional(),
   smsSender: z
     .string()
     .trim()
@@ -151,6 +160,51 @@ export async function messagingAdminRoutes(app: FastifyInstance) {
     handled(reply, async () => {
       const q = z.object({ days: z.coerce.number().int().min(1).max(730).default(30), kind: z.string().max(60).optional() }).parse(req.query);
       return new ReportsService().shopReport(q.days, new Date(), q.kind);
+    }),
+  );
+
+  // ---- WhatsApp templates ----
+  const templateBody = z.object({
+    brandId: z.string().uuid().nullable().optional(),
+    name: z.string().trim().min(1).max(120),
+    contentSid: z.string().trim().regex(/^HX[0-9a-fA-F]{32}$/, "a Twilio Content SID (HX…), from the template's page in Twilio"),
+    category: z.enum(['marketing', 'utility']),
+    language: z.string().trim().min(2).max(16).default('en_GB'),
+    body: z.string().trim().min(1).max(1024),
+    isActive: z.boolean().optional(),
+  });
+  // The fill-ins a template needs: its highest {{n}}.
+  const variablesIn = (body: string) => Math.max(0, ...[...body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1])));
+
+  app.get('/messaging/whatsapp-templates', async () => ok(await db.select().from(whatsappTemplates).orderBy(asc(whatsappTemplates.name))));
+
+  app.post('/messaging/whatsapp-templates', (req, reply) =>
+    handled(reply, async () => {
+      const b = templateBody.parse(req.body);
+      if (b.brandId && !(await getBrand(b.brandId))) throw new NotFound('no shop with that id');
+      const [clash] = await db.select({ id: whatsappTemplates.id }).from(whatsappTemplates).where(eq(whatsappTemplates.contentSid, b.contentSid));
+      if (clash) throw new Conflict('that Content SID is already registered');
+      const [row] = await db
+        .insert(whatsappTemplates)
+        .values({ companyId: getSingletonCompanyId(), brandId: b.brandId ?? null, name: b.name, contentSid: b.contentSid, category: b.category, language: b.language, body: b.body, variables: variablesIn(b.body), isActive: b.isActive ?? true })
+        .returning();
+      await audit('admin:add_whatsapp_template', actorOf(req), { name: b.name, category: b.category }, true, row!.id);
+      return row;
+    }),
+  );
+
+  app.patch('/messaging/whatsapp-templates/:id', (req, reply) =>
+    handled(reply, async () => {
+      const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+      const b = templateBody.partial().parse(req.body);
+      const [row] = await db
+        .update(whatsappTemplates)
+        .set({ ...b, ...(b.body !== undefined ? { variables: variablesIn(b.body) } : {}), updatedAt: new Date() })
+        .where(eq(whatsappTemplates.id, id))
+        .returning();
+      if (!row) throw new NotFound('no template with that id');
+      await audit('admin:update_whatsapp_template', actorOf(req), { fields: Object.keys(b) }, true, id);
+      return row;
     }),
   );
 

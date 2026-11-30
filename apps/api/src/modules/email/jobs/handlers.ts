@@ -4,7 +4,7 @@
  * run does no harm.
  */
 import type { Logger } from 'pino';
-import { processSmsQueue } from '../../messaging/sms-sender.service.js';
+import { processSmsQueue, processWhatsAppQueue } from '../../messaging/sms-sender.service.js';
 import { setHandler } from '../../../worker/handlers.js';
 import { processQueue } from '../services/sender.service.js';
 import { BackInStockService } from '../services/back-in-stock.service.js';
@@ -39,6 +39,15 @@ export function installEmailHandlers(logger: Logger): void {
       if (!smsRefusalLogged) log.info('SMS sender idle: SMS_SEND_MODE is not set');
       smsRefusalLogged = true;
     } else if (res.sent + res.dropped + res.retried > 0) log.info(res, 'SMS sends processed');
+  });
+
+  let waRefusalLogged = false;
+  setHandler('whatsapp-send', async () => {
+    const res = await processWhatsAppQueue();
+    if (res.refused) {
+      if (!waRefusalLogged) log.info('WhatsApp sender idle: WHATSAPP_SEND_MODE is not set');
+      waRefusalLogged = true;
+    } else if (res.sent + res.dropped + res.retried > 0) log.info(res, 'WhatsApp sends processed');
   });
 
   const verification = new VerificationService();

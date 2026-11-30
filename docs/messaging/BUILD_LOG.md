@@ -358,3 +358,83 @@ Each storefront has `STORE_SMS_CONSENT_ENABLED` (for the Clothes Shop,
   - SMS campaigns: audience, approval and expansion.
 - Each storefront's `email-capture.test.ts` covers the SMS box.
 - The web app checks that its SMS length count matches the API's.
+
+## Phase 5 — WhatsApp through Twilio (ships off)
+
+**Nothing is sent until a person sets `WHATSAPP_SEND_MODE`.** The
+`whatsapp-send` job logs once that it is idle.
+
+**Schema (migration 0056):**
+- `whatsapp_templates`: name, shop (or any shop), Twilio Content SID (HX…),
+  category `marketing` / `utility`, language, wording with {{1}}… fill-ins,
+  the number of fill-ins, and active.
+- `contact_addresses.last_inbound_at`: when the person last messaged us,
+  which opens WhatsApp's 24-hour reply window.
+- `email_campaigns.template_id` and `template_variables`.
+
+**Settings:** `whatsapp` holds `rate_per_minute` (30) and
+`approval_threshold` (0, so every WhatsApp marketing campaign waits for a
+person). WhatsApp follows SMS's quiet window and its no-marketing-on-Sunday
+rule.
+
+**Built:**
+- **The SMS engine, extended:**
+  - The same Twilio client sends `whatsapp:` addresses, as a template
+    (`ContentSid` and `ContentVariables`) or as free text.
+  - The same sender takes WhatsApp rows: `processWhatsAppQueue`, job
+    `whatsapp-send`.
+  - The same gate adds WhatsApp's rules: marketing only as an approved
+    **marketing** template, and free text only inside the person's 24-hour
+    reply window.
+  - A switched-off or missing template is never sent.
+- **Webhook:**
+  - Any WhatsApp message from a person opens their reply window.
+  - STOP and START work on WhatsApp's own consent and number, logged as
+    `whatsapp_keyword`. A person's SMS consent is untouched.
+  - Delivery reports work as for SMS.
+- **Templates in the admin** (Messaging → Shops and lists): add one by its
+  Content SID with its wording (the fill-ins are counted from the wording),
+  or switch one off. They are also at `/api/v1/messaging/whatsapp-templates`
+  and in the MCP tool `email_list_whatsapp_templates`.
+- **WhatsApp campaigns** ("New WhatsApp campaign"):
+  - pick a template, fill in its fill-ins, and see the wording as it will be
+    sent;
+  - the audience is people with WhatsApp consent and a WhatsApp number;
+  - scheduling checks the template is active, of the right category, and has
+    all its fill-ins;
+  - for Claude: `channel: "whatsapp"`, `whatsapp_template` and
+    `template_variables`.
+- **Consent:**
+  - Both checkouts have an unticked **"Message me offers on WhatsApp from
+    CleverDeals shops at the number above. Reply STOP to opt out at any
+    time."** box, behind `STORE_WHATSAPP_CONSENT_ENABLED` (for the Clothes
+    Shop, `CLOTHES_STORE_WHATSAPP_CONSENT_ENABLED`).
+  - It is recorded through `POST /storefront/messaging/consent`, which phase 4
+    built for any channel.
+
+**To go live with WhatsApp (a person's steps):**
+1. In Twilio, register a WhatsApp sender for the business with Meta, and add
+   it to each shop's Messaging Service, or note its number. Point its
+   incoming-message and status webhooks at
+   `https://<api host>/api/webhooks/twilio`.
+2. In Twilio's Content Template Builder, create the templates (marketing and
+   utility) and submit them to Meta. Once approved, add each one under
+   Messaging → Shops and lists → WhatsApp templates.
+3. Put the sender in each shop's **WhatsApp sender**.
+4. Set `WHATSAPP_SEND_MODE=allowlist` with your own number in
+   `WHATSAPP_TEST_ALLOWLIST`. Message the shop and reply STOP to check the
+   loop.
+5. When it is right, set `STORE_WHATSAPP_CONSENT_ENABLED=true` on the
+   storefronts, then `WHATSAPP_SEND_MODE=live`.
+
+**Tests:**
+- `src/modules/messaging/whatsapp.test.ts` (11) covers:
+  - Twilio's WhatsApp request;
+  - the template wording with its fill-ins;
+  - the WhatsApp gate;
+  - the sender with templates, free text and a switched-off template;
+  - the reply window and STOP;
+  - templates in the admin;
+  - a WhatsApp campaign from template to sends;
+  - the storefront box.
+- Each storefront's capture test covers the box.

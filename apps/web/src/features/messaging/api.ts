@@ -19,6 +19,7 @@ export interface Shop {
   theme: { accent?: string; button?: string };
   footerNote: string | null;
   smsSender: string | null;
+  whatsappSender: string | null;
   digestEnabled: boolean;
   digestKind: 'materials' | 'categories';
   isActive: boolean;
@@ -101,6 +102,26 @@ export interface ShopReportRow {
 
 export const useShopReport = (days: number) =>
   useQuery({ queryKey: ['email', 'messaging', 'report', days] as const, queryFn: () => apiFetch<ShopReportRow[]>('/messaging/reports', { searchParams: { days } }) });
+
+export interface WhatsappTemplate {
+  id: string;
+  brandId: string | null;
+  name: string;
+  contentSid: string;
+  category: 'marketing' | 'utility';
+  language: string;
+  body: string;
+  variables: number;
+  isActive: boolean;
+}
+
+export const useWhatsappTemplates = () =>
+  useQuery({ queryKey: ['email', 'messaging', 'whatsapp-templates'] as const, queryFn: () => apiFetch<WhatsappTemplate[]>('/messaging/whatsapp-templates') });
+
+/** A template's wording with its fill-ins in place. */
+export function fillTemplate(body: string, variables: string[]): string {
+  return body.replace(/\{\{(\d+)\}\}/g, (_m, n: string) => variables[Number(n) - 1] || `{{${n}}}`);
+}
 
 export const CONSENT_LABEL: Record<ChannelConsent, string> = {
   none: 'No consent',

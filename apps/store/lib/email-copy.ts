@@ -20,6 +20,12 @@ export const CHECKOUT_MARKETING_LABEL =
 export const CHECKOUT_SMS_LABEL =
   'Text me offers from CleverDeals shops at the number above. Reply STOP to opt out at any time.';
 
+/** Label for the checkout's WhatsApp box (docs/messaging phase 5). Never
+ *  pre-ticked; shown only when STORE_WHATSAPP_CONSENT_ENABLED is on and a
+ *  phone number has been given. */
+export const CHECKOUT_WHATSAPP_LABEL =
+  'Message me offers on WhatsApp from CleverDeals shops at the number above. Reply STOP to opt out at any time.';
+
 /** Strapline for the footer newsletter signup. */
 export const NEWSLETTER_SIGNUP_COPY =
   'New filament, back-in-stock news and the occasional offer. Unsubscribe at any time.';

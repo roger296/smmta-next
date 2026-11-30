@@ -8,8 +8,14 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { getEnv } from '../../config/env.js';
 
 export interface SmsMessage {
+  /** sms (default) or whatsapp: the same API, `whatsapp:` addresses. */
+  channel?: 'sms' | 'whatsapp';
   to: string;
+  /** The text; ignored when a WhatsApp template (contentSid) is sent. */
   body: string;
+  /** A WhatsApp template's Content SID (HX…) and its fill-ins. */
+  contentSid?: string;
+  contentVariables?: Record<string, string>;
   /** A Messaging Service SID (MG…) or a sending number / alphanumeric ID. */
   sender?: string | null;
   statusCallback?: string;
@@ -34,6 +40,8 @@ export class TwilioError extends Error {
 
 /** Twilio error codes that mean the number itself won't take messages. */
 export const NUMBER_DEAD_CODES: Record<number, 'blocked' | 'invalid'> = {
+  63003: 'invalid', // WhatsApp: the number can't receive WhatsApp messages
+  63024: 'invalid', // WhatsApp: not a WhatsApp user
   21610: 'blocked', // the recipient replied STOP
   21211: 'invalid', // not a valid phone number
   21614: 'invalid', // not a mobile number
@@ -51,10 +59,16 @@ export class TwilioSmsTransport implements SmsTransport {
   async send(m: SmsMessage): Promise<{ sid: string }> {
     const env = getEnv();
     if (!twilioConfigured()) throw new TwilioError('TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN are not set', 0, null, false);
-    const form = new URLSearchParams({ To: m.to, Body: m.body });
+    const wa = m.channel === 'whatsapp';
+    const addr = (n: string) => (wa && !n.startsWith('whatsapp:') ? `whatsapp:${n}` : n);
+    const form = new URLSearchParams({ To: addr(m.to) });
+    if (m.contentSid) {
+      form.set('ContentSid', m.contentSid);
+      if (m.contentVariables && Object.keys(m.contentVariables).length) form.set('ContentVariables', JSON.stringify(m.contentVariables));
+    } else form.set('Body', m.body);
     if (m.sender?.startsWith('MG')) form.set('MessagingServiceSid', m.sender);
-    else if (m.sender) form.set('From', m.sender);
-    else throw new TwilioError('this shop has no SMS sender set up', 0, null, false);
+    else if (m.sender) form.set('From', addr(m.sender));
+    else throw new TwilioError(`this shop has no ${wa ? 'WhatsApp' : 'SMS'} sender set up`, 0, null, false);
     if (m.statusCallback) form.set('StatusCallback', m.statusCallback);
     const url = `${env.TWILIO_API_BASE_URL.replace(/\/+$/, '')}/2010-04-01/Accounts/${encodeURIComponent(env.TWILIO_ACCOUNT_SID)}/Messages.json`;
     let res: Response;

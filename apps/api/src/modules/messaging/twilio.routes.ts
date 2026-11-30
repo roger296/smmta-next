@@ -12,11 +12,16 @@
  *    itself now refuses to text it. START restores delivery but not
  *    marketing consent: that takes a fresh opt-in. Anything else is ignored.
  *
+ * WhatsApp messages arrive at the same address, from `whatsapp:+44…`. Any
+ * message from a person opens their 24-hour reply window (free text is
+ * allowed until it closes); STOP / START work as for texts, on WhatsApp's
+ * consent and number.
+ *
  * The answer is always an empty TwiML response, so Twilio sends no reply of
  * its own beyond its standard STOP / START confirmations.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { getDb } from '../../config/database.js';
 import { getEnv } from '../../config/env.js';
 import { contactAddresses, emailEvents, emailSends } from '../../db/schema/index.js';
@@ -50,10 +55,11 @@ export async function handleStatus(p: Record<string, string>): Promise<void> {
   const sid = p.MessageSid ?? p.SmsSid;
   const status = (p.MessageStatus ?? p.SmsStatus ?? '').toLowerCase();
   if (!sid || !status) return;
-  const [send] = await db.select().from(emailSends).where(and(eq(emailSends.providerMessageId, sid), eq(emailSends.channel, 'sms')));
+  const [send] = await db.select().from(emailSends).where(and(eq(emailSends.providerMessageId, sid), inArray(emailSends.channel, ['sms', 'whatsapp'])));
+  const channel = send?.channel === 'whatsapp' || (p.To ?? '').startsWith('whatsapp:') ? 'whatsapp' : 'sms';
   const inserted = await db
     .insert(emailEvents)
-    .values({ companyId: getSingletonCompanyId(), sendId: send?.id ?? null, sgEventId: `twilio:${sid}:${status}`, event: status, channel: 'sms', payload: { ...p }, occurredAt: new Date() })
+    .values({ companyId: getSingletonCompanyId(), sendId: send?.id ?? null, sgEventId: `twilio:${sid}:${status}`, event: status, channel, payload: { ...p }, occurredAt: new Date() })
     .onConflictDoNothing()
     .returning({ id: emailEvents.id });
   if (!send || inserted.length === 0) return;
@@ -64,27 +70,33 @@ export async function handleStatus(p: Record<string, string>): Promise<void> {
     await db.update(emailSends).set({ status: 'bounced', error: p.ErrorCode ? `Twilio ${p.ErrorCode}` : status, updatedAt: new Date() }).where(eq(emailSends.id, send.id));
     const dead = NUMBER_DEAD_CODES[code];
     if (dead && send.address) {
-      await db.update(contactAddresses).set({ deliverability: dead, updatedAt: new Date() }).where(and(eq(contactAddresses.channel, 'sms'), eq(contactAddresses.address, send.address)));
+      await db.update(contactAddresses).set({ deliverability: dead, updatedAt: new Date() }).where(and(eq(contactAddresses.channel, channel), eq(contactAddresses.address, send.address)));
     }
   }
 }
 
 export async function handleIncoming(p: Record<string, string>): Promise<'stop' | 'start' | null> {
+  const channel = (p.From ?? '').startsWith('whatsapp:') ? 'whatsapp' : 'sms';
   const keyword = keywordOf(p.Body);
-  const from = normalisePhone(p.From);
-  if (!keyword || !from) return null;
+  const from = normalisePhone((p.From ?? '').replace(/^whatsapp:/, ''));
+  if (!from) return null;
   const db = getDb();
-  const [row] = await db.select().from(contactAddresses).where(and(eq(contactAddresses.channel, 'sms'), eq(contactAddresses.address, from)));
+  // WhatsApp: any message opens the person's 24-hour reply window.
+  if (channel === 'whatsapp') {
+    await db.update(contactAddresses).set({ lastInboundAt: new Date(), updatedAt: new Date() }).where(and(eq(contactAddresses.channel, 'whatsapp'), eq(contactAddresses.address, from)));
+  }
+  if (!keyword) return null;
+  const [row] = await db.select().from(contactAddresses).where(and(eq(contactAddresses.channel, channel), eq(contactAddresses.address, from)));
   // Recorded whoever it is, so the reply is on file even for an unknown number.
   await db
     .insert(emailEvents)
-    .values({ companyId: getSingletonCompanyId(), sendId: null, sgEventId: `twilio:${p.MessageSid ?? p.SmsSid ?? `${from}:${Date.now()}`}:${keyword}`, event: keyword === 'stop' ? 'sms_stop' : 'sms_start', channel: 'sms', payload: { keyword, contactId: row?.contactId ?? null }, occurredAt: new Date() })
+    .values({ companyId: getSingletonCompanyId(), sendId: null, sgEventId: `twilio:${p.MessageSid ?? p.SmsSid ?? `${from}:${Date.now()}`}:${keyword}`, event: `${channel}_${keyword}`, channel, payload: { keyword, contactId: row?.contactId ?? null }, occurredAt: new Date() })
     .onConflictDoNothing();
   if (!row) return keyword;
   if (keyword === 'stop') {
     await db.update(contactAddresses).set({ deliverability: 'blocked', updatedAt: new Date() }).where(eq(contactAddresses.id, row.id));
-    if ((await consent.getStatus(row.contactId, 'sms')) === 'all') {
-      await consent.setStatus(row.contactId, 'sms', 'transactional_only', { source: 'sms_keyword', actor: 'person', evidence: { keyword: p.Body?.trim().slice(0, 20) } });
+    if ((await consent.getStatus(row.contactId, channel)) === 'all') {
+      await consent.setStatus(row.contactId, channel, 'transactional_only', { source: `${channel}_keyword`, actor: 'person', evidence: { keyword: p.Body?.trim().slice(0, 20) } });
     }
   } else if (row.deliverability === 'blocked') {
     await db.update(contactAddresses).set({ deliverability: 'ok', updatedAt: new Date() }).where(eq(contactAddresses.id, row.id));

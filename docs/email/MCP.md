@@ -38,7 +38,7 @@ Guard rails:
 | `email_import_csv` | `list_type, csv? or file_path?, dry_run? (true), dry_run_id?, default_interests?, consent_source?, list_name?` | Imports a list |
 | `email_get_import` | `id?` | An import's report, or recent imports (read) |
 | `email_preview_segment` | `segment, class?, kind?, shop?, channel?` | Audience count after the gate + 10 samples (read) |
-| `email_create_campaign` | `name, kind?, class?, segment?, shop?, channel?, sms_text?, subject?, preheader?, template_key?, content?, scheduled_at?, send_window_minutes?, subject_b?` | Creates a draft (A/B with `subject_b`) |
+| `email_create_campaign` | `name, kind?, class?, segment?, shop?, channel?, sms_text?, whatsapp_template?, template_variables?, subject?, preheader?, template_key?, content?, scheduled_at?, send_window_minutes?, subject_b?` | Creates a draft (A/B with `subject_b`) |
 | `email_update_campaign` | `id` + any create field | Edits; back to draft |
 | `email_render_preview` | `id, html?` | Three previews: with interests, trade, new (read) |
 | `email_send_test` | `id, emails` | Test send to allowlisted addresses |
@@ -61,6 +61,7 @@ Guard rails:
 | `email_list_audiences` | — | Saved audiences, their rules in words and as a tree (read) |
 | `email_save_audience` | `name, description?, tree` | Saves (or replaces) a named rule tree, checked first |
 | `email_delete_audience` | `audience` | Deletes a saved audience no other audience uses |
+| `email_list_whatsapp_templates` | — | WhatsApp templates approved with Meta: name, category, wording, fill-ins (read) |
 | `email_get_shop_report` | `days? (30), kind?` | Messages, engagement and credited sales by shop and channel (read) |
 | `email_set_shop_opt_out` | `contact_id, shop, channel?, opted_out?, reason` | Opts a contact out of (or back into) one shop |
 
@@ -73,6 +74,17 @@ Guard rails:
 - SMS marketing always waits for a person's approval.
 - `email_preview_segment` with `channel: "sms"` counts who a text would reach.
 - Nothing is sent while `SMS_SEND_MODE` is unset.
+
+### WhatsApp
+
+`channel: "whatsapp"` sends one of the registered templates
+(`whatsapp_template`) with its fill-ins (`template_variables`, in order):
+- WhatsApp only delivers approved templates to someone who hasn't messaged
+  the shop in the last 24 hours.
+- Marketing needs a `marketing` template.
+- It reaches people with WhatsApp consent and a WhatsApp number.
+- WhatsApp marketing always waits for a person's approval.
+- Nothing is sent while `WHATSAPP_SEND_MODE` is unset.
 
 ### Shops and audiences
 

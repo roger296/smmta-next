@@ -8,7 +8,7 @@
  * this colour" message — never as a stack trace (Prompt 10 acceptance).
  */
 import * as React from 'react';
-import { CHECKOUT_MARKETING_LABEL, CHECKOUT_SMS_LABEL } from '@/lib/email-copy';
+import { CHECKOUT_MARKETING_LABEL, CHECKOUT_SMS_LABEL, CHECKOUT_WHATSAPP_LABEL } from '@/lib/email-copy';
 
 interface ApiSuccess {
   checkoutId: string;
@@ -47,9 +47,10 @@ const initial = {
   // Marketing consent must be an active choice: never pre-ticked.
   marketingOptIn: false,
   smsOptIn: false,
+  whatsappOptIn: false,
 };
 
-export function CheckoutForm({ smsConsent = false }: { smsConsent?: boolean } = {}) {
+export function CheckoutForm({ smsConsent = false, whatsappConsent = false }: { smsConsent?: boolean; whatsappConsent?: boolean } = {}) {
   const [state, setState] = React.useState(initial);
   const [submitting, setSubmitting] = React.useState(false);
   const [errorBanner, setErrorBanner] = React.useState<string | null>(null);
@@ -100,6 +101,7 @@ export function CheckoutForm({ smsConsent = false }: { smsConsent?: boolean } = 
           termsAccepted: true,
           marketingOptIn: state.marketingOptIn,
           smsOptIn: smsConsent && Boolean(state.phone.trim()) && state.smsOptIn,
+          whatsappOptIn: whatsappConsent && Boolean(state.phone.trim()) && state.whatsappOptIn,
         }),
       });
       if (res.ok) {
@@ -225,6 +227,18 @@ export function CheckoutForm({ smsConsent = false }: { smsConsent?: boolean } = 
             onChange={(e) => set('smsOptIn', e.target.checked)}
           />
           <span>{CHECKOUT_SMS_LABEL}</span>
+        </label>
+      ) : null}
+
+      {whatsappConsent && state.phone.trim() ? (
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            name="whatsappOptIn"
+            checked={state.whatsappOptIn}
+            onChange={(e) => set('whatsappOptIn', e.target.checked)}
+          />
+          <span>{CHECKOUT_WHATSAPP_LABEL}</span>
         </label>
       ) : null}
 

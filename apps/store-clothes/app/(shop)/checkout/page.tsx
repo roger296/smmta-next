@@ -85,7 +85,7 @@ export default async function CheckoutPage() {
       </h1>
 
       <div className="grid gap-8 md:grid-cols-[1fr_320px]">
-        <CheckoutForm smsConsent={env.STORE_SMS_CONSENT_ENABLED === 'true'} />
+        <CheckoutForm smsConsent={env.STORE_SMS_CONSENT_ENABLED === 'true'} whatsappConsent={env.STORE_WHATSAPP_CONSENT_ENABLED === 'true'} />
 
         <aside
           aria-labelledby="totals-heading"

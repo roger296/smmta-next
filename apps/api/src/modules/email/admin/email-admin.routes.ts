@@ -66,9 +66,12 @@ const campaignBody = z.object({
   subjectB: z.string().optional(),
   /** The shop it goes out as; the default shop when left out. */
   brandId: z.string().uuid().nullable().optional(),
-  /** email (default) or sms; an SMS campaign's text. */
-  channel: z.enum(['email', 'sms']).optional(),
+  /** email (default), sms or whatsapp; an SMS campaign's text; a WhatsApp
+   *  campaign's template and fill-ins. */
+  channel: z.enum(['email', 'sms', 'whatsapp']).optional(),
   bodyText: z.string().max(1000).nullable().optional(),
+  templateId: z.string().uuid().nullable().optional(),
+  templateVariables: z.array(z.string().max(500)).max(20).nullable().optional(),
 });
 
 export async function emailAdminRoutes(app: FastifyInstance) {
@@ -212,10 +215,12 @@ export async function emailAdminRoutes(app: FastifyInstance) {
           class: z.enum(['marketing', 'service', 'requested_service']).default('marketing'),
           kind: z.string().default('manual'),
           brandId: z.string().uuid().nullable().optional(),
-          channel: z.enum(['email', 'sms']).default('email'),
+          channel: z.enum(['email', 'sms', 'whatsapp']).default('email'),
         })
         .parse(req.body);
-      return previewSegment(b.segment, { class: b.class, kind: b.kind, brandId: b.brandId ?? (await defaultBrand())?.id ?? null, channel: b.channel });
+      // WhatsApp: counted as a campaign sends it, as an approved template of its class.
+      const template = b.channel === 'whatsapp' ? { category: b.class === 'marketing' ? 'marketing' : 'utility' } : null;
+      return previewSegment(b.segment, { class: b.class, kind: b.kind, brandId: b.brandId ?? (await defaultBrand())?.id ?? null, channel: b.channel, template });
     }),
   );
 

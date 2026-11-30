@@ -242,6 +242,7 @@ services:
       STORE_BASE_URL: ${STORE_BASE_URL:-http://localhost:3000}
       # The checkout's "Text me offers" box (docs/messaging phase 4): 'true' shows it.
       STORE_SMS_CONSENT_ENABLED: ${STORE_SMS_CONSENT_ENABLED:-}
+      STORE_WHATSAPP_CONSENT_ENABLED: ${STORE_WHATSAPP_CONSENT_ENABLED:-}
       # Shared secret the API presents on /api/internal/* calls. Must equal the
       # API's STORE_INTERNAL_API_KEY — see the note on the api service.
       ADMIN_API_KEY: ${STORE_INTERNAL_API_KEY:-}
@@ -299,6 +300,7 @@ services:
       SMMTA_API_KEY: ${CLOTHES_SMMTA_API_KEY:-}
       STORE_BASE_URL: ${CLOTHES_STORE_BASE_URL:-http://localhost:3000}
       STORE_SMS_CONSENT_ENABLED: ${CLOTHES_STORE_SMS_CONSENT_ENABLED:-}
+      STORE_WHATSAPP_CONSENT_ENABLED: ${CLOTHES_STORE_WHATSAPP_CONSENT_ENABLED:-}
       ADMIN_API_KEY: ${STORE_INTERNAL_API_KEY:-}
       MOLLIE_API_KEY: ${MOLLIE_API_KEY:-}
       # Mollie calls the storefront that created the payment, so this is the

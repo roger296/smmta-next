@@ -70,6 +70,9 @@ export const EMAIL_SETTING_DEFAULTS = {
    *  (UK), no marketing texts on Sundays, a gentle rate, and SMS marketing to
    *  more people than the threshold waits for a person's approval (0: always). */
   sms: { quiet_start: '09:00', quiet_end: '20:00', timezone: 'Europe/London', no_marketing_sunday: true, rate_per_minute: 30, approval_threshold: 0 },
+  /** WhatsApp (phase 5): follows SMS's quiet window and Sundays; its own rate
+   *  and approval threshold (0: every marketing campaign waits for a person). */
+  whatsapp: { rate_per_minute: 30, approval_threshold: 0 },
   /** Shown in the From header; the address itself is EMAIL_FROM_ADDRESS. */
   from_name: 'CleverDeals',
   reply_to: 'sales@cleverdeals.net',
