@@ -90,6 +90,10 @@ services:
       # default here: set it in Coolify (allowlist until go-live).
       EMAIL_SEND_MODE: ${EMAIL_SEND_MODE:-}
       EMAIL_TEST_ALLOWLIST: ${EMAIL_TEST_ALLOWLIST:-}
+      SMS_SEND_MODE: ${SMS_SEND_MODE:-}
+      SMS_TEST_ALLOWLIST: ${SMS_TEST_ALLOWLIST:-}
+      WHATSAPP_SEND_MODE: ${WHATSAPP_SEND_MODE:-}
+      WHATSAPP_TEST_ALLOWLIST: ${WHATSAPP_TEST_ALLOWLIST:-}
       EMAIL_TOKEN_SECRET: ${EMAIL_TOKEN_SECRET:-}
       SENDGRID_WEBHOOK_PUBLIC_KEY: ${SENDGRID_WEBHOOK_PUBLIC_KEY:-}
       # The account's one Event Webhook is shared: verified batches are passed
@@ -186,6 +190,10 @@ services:
       # Email system: the worker runs the sender, so it needs the mode too.
       EMAIL_SEND_MODE: ${EMAIL_SEND_MODE:-}
       EMAIL_TEST_ALLOWLIST: ${EMAIL_TEST_ALLOWLIST:-}
+      SMS_SEND_MODE: ${SMS_SEND_MODE:-}
+      SMS_TEST_ALLOWLIST: ${SMS_TEST_ALLOWLIST:-}
+      WHATSAPP_SEND_MODE: ${WHATSAPP_SEND_MODE:-}
+      WHATSAPP_TEST_ALLOWLIST: ${WHATSAPP_TEST_ALLOWLIST:-}
       EMAIL_TOKEN_SECRET: ${EMAIL_TOKEN_SECRET:-}
       BOUNCER_API_KEY: ${BOUNCER_API_KEY:-}
       # Deliverability alerts; falls back to SUPPLIER_ORDER_ALERT_EMAIL.

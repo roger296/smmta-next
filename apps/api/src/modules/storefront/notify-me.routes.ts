@@ -40,7 +40,7 @@ export async function notifyMeRoutes(app: FastifyInstance) {
           issues: parsed.error.issues,
         });
       }
-      const result = await service.record(ctx.companyId, parsed.data);
+      const result = await service.record(ctx.companyId, { ...parsed.data, salesChannelId: ctx.channelId });
       return reply.status(result.created ? 201 : 200).send({ success: true, data: { ok: true } });
     },
   );

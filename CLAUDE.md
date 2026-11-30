@@ -85,6 +85,13 @@ Future ecosystem integrations are expected to follow the same shape: an outbound
 - Automations all ship OFF; turn them on in Messaging → Automations.
 - **Lists:** a contacts import can tag every address with a list name (`email_contacts.lists`, e.g. `Maki`, `Friends`). The tag never decays, an address on several lists keeps them all, and a campaign segment targets them with `lists_any` (admin: "On any of these lists"). `consent_source` keeps only the first source, so use lists, not source, to target by origin.
 
+### Messaging across shops and channels
+
+- Spec and build log: `docs/messaging/`. Every shop is a **brand** (`message_brands`, keyed to its sales `channels` row); a new shop is a row, not code. Contacts are one combined list (`email_contacts`); `contact_brands` records each person's connection to each shop (order counts, first way in), filled from orders / sign-ups / baskets / back-in-stock requests, which carry `sales_channel_id` from the storefront's API key.
+- Channels: `email` / `sms` / `whatsapp`. Addresses in `contact_addresses` (phones E.164, `modules/messaging/phone.ts`). Email consent stays `email_contacts.marketing_status`; SMS / WhatsApp consent in `contact_channel_consent`, changed only via `MessagingConsentService` (event first in `contact_consent_events`, trigger-guarded, append-only). Phone numbers from delivery addresses are stored with consent `none` (never marketing). Per-shop opt-outs: `contact_brand_optouts` (gate reason `brand_opt_out`).
+- Each channel has its own switch: `EMAIL_SEND_MODE`, `SMS_SEND_MODE`, `WHATSAPP_SEND_MODE` (empty = off). The email sender only takes `channel = 'email'` sends.
+- Code: `apps/api/src/modules/messaging/` (new: `brands`, `channels`, `consent`, `contacts`, `backfill`, `phone`; the older `messaging.routes.ts` / suppression files there are the original storefront messaging). History fill: `scripts/messaging/backfill.ts`.
+
 ### Claude connector (admin MCP)
 
 - `POST /api/mcp` also serves `admin_` tools to an API key with the `admin:mcp` scope: everything the key's user can do in the web UI. Each call runs the admin's own route in-process (`app.inject`) as that user with a short JWT, so validation, Luca postings and side effects are identical to a click. Guide: `docs/MCP-CONNECTOR.md`.

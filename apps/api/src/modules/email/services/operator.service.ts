@@ -197,6 +197,7 @@ export class OperatorService {
           companyId: getSingletonCompanyId(),
           campaignId,
           contactId: contact.id,
+          brandId: campaign.brandId,
           class: campaign.class,
           kind: 'test',
           templateKey: campaign.templateKey,

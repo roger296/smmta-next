@@ -26,3 +26,5 @@ export * from './baskets.js';
 export * from './marketing.js';
 // Email system (docs/email/SPEC.md)
 export * from './email.js';
+// Messaging across shops and channels (docs/messaging/SPEC.md)
+export * from './shop-messaging.js';

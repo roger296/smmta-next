@@ -431,6 +431,7 @@ export async function storefrontWriteRoutes(app: FastifyInstance) {
       }
       try {
         const result = await reservationService.createReservation(ctx.companyId, {
+          salesChannelId: ctx.channelId,
           items: parsed.data.items,
           ttlSeconds: parsed.data.ttlSeconds ?? 15 * 60,
           defaultDeliveryChargeGbp: parsed.data.defaultDeliveryChargeGbp,

@@ -26,11 +26,16 @@ import {
   stockItems,
   stockNotifications,
 } from '../../db/schema/index.js';
+import { brandForChannel } from '../messaging/brands.service.js';
+import { MessagingContactsService } from '../messaging/contacts.service.js';
 
 export interface NotifyMeInput {
   productId: string;
   email: string;
   subscribeToNewsletter: boolean;
+  /** The shop (sales channel) of the storefront that asked, from its key
+   *  (docs/messaging/SPEC.md 4.2). */
+  salesChannelId?: string | null;
 }
 
 export interface NotifyMeResult {
@@ -102,15 +107,16 @@ export class NotifyMeService {
         productId: input.productId,
         email,
         subscribedToNewsletter: input.subscribeToNewsletter,
+        salesChannelId: input.salesChannelId ?? null,
       });
       created = true;
     }
 
     if (input.subscribeToNewsletter) {
-      await this.upsertNewsletterSubscriber(companyId, email);
+      await this.upsertNewsletterSubscriber(companyId, email, input.salesChannelId ?? null);
     }
 
-    if (created) await this.recordInterest(input.productId, email);
+    if (created) await this.recordInterest(input.productId, email, input.salesChannelId ?? null);
 
     return { ok: true, created };
   }
@@ -120,7 +126,7 @@ export class NotifyMeService {
    * marketing consent from this alone) and gains interest in the product's
    * material/category. Best effort: never fails the customer's request.
    */
-  private async recordInterest(productId: string, email: string): Promise<void> {
+  private async recordInterest(productId: string, email: string, salesChannelId: string | null): Promise<void> {
     try {
       const product = await this.db.query.products.findFirst({ where: eq(products.id, productId) });
       const group = product?.groupId
@@ -132,6 +138,8 @@ export class NotifyMeService {
         .update(stockNotifications)
         .set({ contactId: contact.id })
         .where(and(eq(stockNotifications.productId, productId), eq(stockNotifications.email, email), isNull(stockNotifications.fulfilledAt)));
+      const brand = await brandForChannel(salesChannelId);
+      if (brand) await new MessagingContactsService().connect(contact.id, brand.id, 'back_in_stock');
       if (product) {
         await contacts.addInterest(
           contact.id,
@@ -153,6 +161,7 @@ export class NotifyMeService {
   private async upsertNewsletterSubscriber(
     companyId: string,
     email: string,
+    salesChannelId: string | null = null,
   ): Promise<void> {
     const token = randomBytes(32).toString('hex');
     await this.db
@@ -161,6 +170,7 @@ export class NotifyMeService {
         companyId,
         email,
         source: 'stock_notification',
+        salesChannelId,
         unsubscribeToken: token,
       })
       .onConflictDoNothing({ target: newsletterSubscribers.email });

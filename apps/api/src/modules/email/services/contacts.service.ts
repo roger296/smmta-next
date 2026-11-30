@@ -23,6 +23,7 @@ import {
   type Deliverability,
   type InterestMap,
   type MarketingStatus,
+  contactAddresses,
 } from '../../../db/schema/index.js';
 import type { Executor } from '../lib/db.js';
 import { emitDomainEvent, type DbTx } from '../../../shared/events/emit.js';
@@ -204,6 +205,11 @@ export class ContactsService {
         const row = await this.getByEmail(email, tx);
         return { contact: row!, created: false };
       }
+      // The address row the messaging tables read (docs/messaging/SPEC.md 4.3).
+      await tx
+        .insert(contactAddresses)
+        .values({ companyId: inserted.companyId, contactId: inserted.id, channel: 'email', address: email, source: opts.source })
+        .onConflictDoNothing({ target: [contactAddresses.channel, contactAddresses.address] });
       await tx.insert(emailConsentEvents).values({
         companyId: inserted.companyId,
         contactId: inserted.id,

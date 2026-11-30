@@ -27,6 +27,9 @@ import { renderSend } from '../templates/render.js';
 import { ContactsService } from './contacts.service.js';
 import { getEmailSettings } from './settings.service.js';
 import { unengagedStreak, type EmailSend } from './sends.service.js';
+import { MessagingConsentService } from '../../messaging/consent.service.js';
+
+const optOuts = new MessagingConsentService();
 
 export const RETRY_MINUTES = [1, 4, 16, 64];
 const LEASE_MS = 10 * 60_000;
@@ -66,7 +69,7 @@ export async function processQueue(opts: ProcessOptions = {}): Promise<ProcessRe
   const [{ due } = { due: 0 }] = await db
     .select({ due: sql<number>`count(*)::int` })
     .from(emailSends)
-    .where(and(eq(emailSends.status, 'queued'), lte(emailSends.notBefore, now)));
+    .where(and(eq(emailSends.status, 'queued'), eq(emailSends.channel, 'email'), lte(emailSends.notBefore, now)));
   if (due === 0) return result;
   const tokens = await takeTokens(Math.min(due, limit), settings.rate_limit_per_hour, now);
   if (tokens === 0) return result;
@@ -75,7 +78,7 @@ export async function processQueue(opts: ProcessOptions = {}): Promise<ProcessRe
   const leased = await db.transaction(async (tx) => {
     const ids = await tx.execute(sql`
       SELECT id FROM email_sends
-      WHERE status = 'queued' AND not_before <= ${now}
+      WHERE status = 'queued' AND channel = 'email' AND not_before <= ${now}
       ORDER BY not_before, created_at
       LIMIT ${tokens}
       FOR UPDATE SKIP LOCKED`);
@@ -126,6 +129,7 @@ export async function processQueue(opts: ProcessOptions = {}): Promise<ProcessRe
       checkWindow: true,
       overrideGap: Boolean(campaign?.override_gap),
       unengagedStreak: send.class === 'marketing' ? await unengagedStreak(contact, settings.unengaged_limit) : 0,
+      optedOutOfBrand: await optOuts.isOptedOut(contact.id, send.brandId, send.channel),
     });
     if (!verdict.ok) {
       if (verdict.reason === 'window') {
@@ -179,7 +183,7 @@ export async function processQueue(opts: ProcessOptions = {}): Promise<ProcessRe
     try {
       const { messageId } = await transport.send(payload);
       const sentAt = new Date();
-      await finish({ status: 'sent', sentAt, sendgridMessageId: messageId, subject: rendered.subject, error: null });
+      await finish({ status: 'sent', sentAt, sendgridMessageId: messageId, providerMessageId: messageId, address: contact.email, subject: rendered.subject, error: null });
       if (send.class === 'marketing') {
         await db
           .update(emailContacts)
