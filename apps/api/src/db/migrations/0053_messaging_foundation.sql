@@ -172,7 +172,7 @@ SELECT COALESCE((SELECT company_id FROM email_contacts LIMIT 1), (SELECT company
 FROM channels c
 JOIN (VALUES
   ('filament-store', 'CleverDeals Filament Shop', 'https://filament.cleverdeals.net', '{"accent":"#3B5266","ink":"#15161A","paper":"#ECECE8"}', true, 'materials'),
-  ('clothes-shop', 'CleverDeals Clothes Shop', 'https://clothes.shop.cleverdeals.net', '{"accent":"#E8537A","ink":"#1F1B2E","paper":"#FFFCF6"}', false, 'categories')
+  ('clothes-shop', 'CleverDeals Clothes Shop', 'https://clothes.cleverdeals.net', '{"accent":"#E8537A","ink":"#1F1B2E","paper":"#FFFCF6"}', false, 'categories')
 ) AS v(slug, display_name, base_url, theme, digest_enabled, digest_kind) ON v.slug = c.slug
 ON CONFLICT DO NOTHING;--> statement-breakpoint
 -- Every campaign so far was the Filament Shop's.

@@ -10,7 +10,7 @@ decisions taken on the way, and what to run after deploying.
   the two shops that exist: **CleverDeals Filament Shop**
   (`filament-store`, https://filament.cleverdeals.net, digest by materials)
   and **CleverDeals Clothes Shop** (`clothes-shop`,
-  https://clothes.shop.cleverdeals.net), both from `sales@cleverdeals.net`.
+  https://clothes.cleverdeals.net), both from `sales@cleverdeals.net`.
 - `contact_brands`: how a contact is connected to each shop.
 - `contact_addresses`: each contact's addresses on each channel. Every existing
   contact got its email row.
