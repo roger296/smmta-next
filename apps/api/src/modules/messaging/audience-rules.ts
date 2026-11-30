@@ -99,6 +99,9 @@ export function parseTree(input: unknown, path = 'audience', depth = 0): Audienc
     }
     return out as AudienceNode;
   }
+  // A flat segment ({status, lists_any, …}) inside a tree reads as its own
+  // `all` group, so a saved campaign segment can be nested as it is.
+  if ((keys.length > 1 || !(keys[0]! in RULE_SCHEMAS)) && keys.every((k) => (FLAT_KEYS as readonly string[]).includes(k))) return toTree(obj);
   if (keys.length !== 1) throw new AudienceRuleError(`${path}: a rule has exactly one key (got ${keys.join(', ')}); combine rules with all / any / none`);
   const key = keys[0]! as RuleKey;
   const schema = RULE_SCHEMAS[key];

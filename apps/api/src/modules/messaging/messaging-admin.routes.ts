@@ -18,6 +18,7 @@
  *  GET   /messaging/contacts/:id          addresses, consent per channel, shops, opt-outs
  *  PUT   /messaging/contacts/:id/opt-outs opt a contact out of (or back into) a shop
  *  PUT   /messaging/contacts/:id/consent  change SMS / WhatsApp consent (reason + confirm)
+ *  GET   /messaging/reports?days=30&kind= messages, engagement and sales by shop and channel
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { asc, eq, notInArray } from 'drizzle-orm';
@@ -29,10 +30,11 @@ import { getAuthUser, requireAuth } from '../../shared/middleware/auth.js';
 import { previewSegment } from '../email/services/audience.service.js';
 import { ConsentTransitionError } from '../email/services/contacts.service.js';
 import { audit } from '../email/services/operator.service.js';
+import { ReportsService } from '../email/services/reports.service.js';
 import { AudienceRuleError, describeTree, parseTree, RULE_KEYS } from './audience-rules.js';
 import { AudiencesService } from './audiences.service.js';
 import { listCounts } from './backfill.service.js';
-import { createBrand, defaultBrand, getBrand, listBrands, updateBrand } from './brands.service.js';
+import { brandForChannel, createBrand, defaultBrand, getBrand, listBrands, updateBrand } from './brands.service.js';
 import { channelModes, MESSAGE_CHANNELS } from './channels.js';
 import { MessagingConsentService } from './consent.service.js';
 import { MessagingContactsService } from './contacts.service.js';
@@ -49,11 +51,13 @@ async function handled(reply: FastifyReply, fn: () => Promise<unknown>) {
     if (err instanceof AudienceRuleError) return reply.status(400).send({ success: false, error: err.message });
     if (err instanceof ConsentTransitionError) return reply.status(err.code === 'not_found' ? 404 : 409).send({ success: false, error: err.message, code: err.code });
     if (err instanceof NotFound) return reply.status(404).send({ success: false, error: err.message });
+    if (err instanceof Conflict) return reply.status(409).send({ success: false, error: err.message });
     throw err;
   }
 }
 
 class NotFound extends Error {}
+class Conflict extends Error {}
 
 const hex = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'a colour like #3B5266');
 const shopBody = z.object({
@@ -112,6 +116,10 @@ export async function messagingAdminRoutes(app: FastifyInstance) {
   app.post('/messaging/shops', (req, reply) =>
     handled(reply, async () => {
       const b = shopBody.parse(req.body);
+      const taken = await brandForChannel(b.channelId);
+      if (taken) throw new Conflict(`that sales channel already has a shop: ${taken.displayName}`);
+      const [channel] = await db.select({ id: channels.id }).from(channels).where(eq(channels.id, b.channelId));
+      if (!channel) throw new NotFound('no sales channel with that id');
       const shop = await createBrand({ ...b, theme: b.theme as Record<string, string> | undefined });
       await audit('admin:create_shop', actorOf(req), { displayName: b.displayName }, true, shop.id);
       return shop;
@@ -132,6 +140,13 @@ export async function messagingAdminRoutes(app: FastifyInstance) {
   );
 
   app.get('/messaging/channels', async () => ok({ modes: channelModes(), channels: MESSAGE_CHANNELS }));
+
+  app.get('/messaging/reports', (req, reply) =>
+    handled(reply, async () => {
+      const q = z.object({ days: z.coerce.number().int().min(1).max(730).default(30), kind: z.string().max(60).optional() }).parse(req.query);
+      return new ReportsService().shopReport(q.days, new Date(), q.kind);
+    }),
+  );
 
   // ---- Lists ----
   app.get('/messaging/lists', async () => {

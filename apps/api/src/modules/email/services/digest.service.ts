@@ -16,6 +16,13 @@
  * contacts whose digest is due within 48 hours (it will carry it) and, by the
  * gate, those inside the 7-day marketing gap — unless a hero product is in
  * the run.
+ *
+ * Per shop (docs/messaging/SPEC.md 5.3): each active shop with its digest
+ * switched on gets its own digest and roll-up, showing only the products it
+ * sells, to the people connected to it. The main shop (the one at
+ * STOREFRONT_BASE_URL) also reaches contacts connected to no shop, as the
+ * single digest did. A shop whose digest is by category leaves out the weekly
+ * material paragraphs and deals, which are written for filament.
  */
 import { and, desc, eq, gte, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
 import { getDb } from '../../../config/database.js';
@@ -43,6 +50,8 @@ import {
 } from './campaigns.service.js';
 import type { Contact } from './contacts.service.js';
 import { getEmailSettings } from './settings.service.js';
+import { getBrand, listBrands, shopAtStorefrontUrl, type Brand } from '../../messaging/brands.service.js';
+import { offeredOnChannelSql } from '../../messaging/shop-products.js';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -120,8 +129,9 @@ const label = (keys: string[]) => {
 export class DigestService {
   private campaigns = new CampaignsService();
 
-  /** Per-contact digest blocks; null when there is nothing to show. */
-  async buildFor(contacts: Contact[], now: Date, settingsIn?: EmailSettings): Promise<Map<string, ContactContent>> {
+  /** Per-contact digest blocks; null when there is nothing to show. With a
+   *  shop, only the products that shop sells. */
+  async buildFor(contacts: Contact[], now: Date, settingsIn?: EmailSettings, shop?: Brand | null): Promise<Map<string, ContactContent>> {
     const settings = settingsIn ?? (await getEmailSettings());
     const policy = policyFrom(settings);
     const out = new Map<string, ContactContent>();
@@ -130,7 +140,8 @@ export class DigestService {
     const weekAgo = new Date(now.getTime() - 7 * DAY_MS);
     const earliest = contacts.reduce((m, c) => (c.lastDigestAt && c.lastDigestAt < m ? c.lastDigestAt : m), weekAgo);
 
-    const fresh = await productCards(and(gte(products.createdAt, earliest), lte(products.createdAt, now)));
+    const onShop = shop ? offeredOnChannelSql(shop.channelId) : undefined;
+    const fresh = await productCards(and(gte(products.createdAt, earliest), lte(products.createdAt, now), onShop));
     // Back in stock: older products with stock booked in this week.
     const restockedIds = (
       await db
@@ -139,10 +150,11 @@ export class DigestService {
         .where(and(eq(stockItems.status, 'IN_STOCK'), gte(stockItems.createdAt, weekAgo), isNull(stockItems.deletedAt)))
     ).map((r) => r.id);
     const restocked = restockedIds.length
-      ? await productCards(and(inArray(products.id, restockedIds), lt(products.createdAt, weekAgo)))
+      ? await productCards(and(inArray(products.id, restockedIds), lt(products.createdAt, weekAgo), onShop))
       : [];
     const week = weekStartOf(now);
-    const weekly = await db.select().from(emailWeeklyContent).where(eq(emailWeeklyContent.weekStart, week));
+    // The weekly paragraphs and deals are written per material, for filament.
+    const weekly = shop?.digestKind === 'categories' ? [] : await db.select().from(emailWeeklyContent).where(eq(emailWeeklyContent.weekStart, week));
     const deals = weekly.filter((w) => w.kind === 'deal');
     const featured = weekly.filter((w) => w.kind === 'featured');
     const bestIds = (
@@ -153,9 +165,9 @@ export class DigestService {
         .where(and(gte(customerOrders.createdAt, new Date(now.getTime() - 30 * DAY_MS)), sql`${customerOrders.status} <> 'CANCELLED'`))
         .groupBy(orderLines.productId)
         .orderBy(desc(sql`sum(${orderLines.quantity})`))
-        .limit(6)
+        .limit(shop ? 40 : 6)
     ).map((r) => r.id);
-    const best = bestIds.length ? await productCards(inArray(products.id, bestIds)) : [];
+    const best = bestIds.length ? (await productCards(and(inArray(products.id, bestIds), onShop))).slice(0, 6) : [];
 
     for (const c of contacts) {
       const keys = interestedKeys(c.interests, now, policy);
@@ -190,28 +202,69 @@ export class DigestService {
     return out;
   }
 
-  /** Wednesday: the week's digest campaign, scheduled for Thursday. Once per week. */
-  async createWeeklyDigest(now = new Date()): Promise<Campaign> {
+  /** The shops that get a digest, the main shop first, each with its tag
+   *  suffix and audience. With no shops set up: one digest for everyone. */
+  async digestShops(): Promise<Array<{ shop: Brand | null; suffix: string; segment: Record<string, unknown> }>> {
+    const all = (await listBrands()).filter((b) => b.isActive);
+    const main = await shopAtStorefrontUrl();
+    const on = all.filter((b) => b.digestEnabled);
+    if (all.length === 0) return [{ shop: null, suffix: '', segment: { status: 'all' } }];
+    const others = all.filter((b) => b.id !== main?.id).map((b) => b.channelSlug);
+    // No shop at STOREFRONT_BASE_URL: one digest in the house style for
+    // everyone the shops' own digests don't reach, as before shops existed.
+    const unshopped = main
+      ? []
+      : [{ shop: null, suffix: '', segment: on.length ? { all: [{ status: 'all' }], none: [{ connected_to: on.map((b) => b.channelSlug) }] } : { status: 'all' } }];
+    return [...unshopped, ...on
+      .sort((a, b) => (a.id === main?.id ? -1 : b.id === main?.id ? 1 : 0))
+      .map((b) => {
+        const isMain = b.id === main?.id;
+        // The main shop also keeps everyone connected to no shop at all.
+        const reach = isMain && others.length ? { any: [{ connected_to: b.channelSlug }, { none: [{ connected_to: others }] }] } : isMain ? { all: [] } : { connected_to: b.channelSlug };
+        return { shop: b, suffix: isMain ? '' : `-${b.channelSlug}`, segment: { all: [{ status: 'all' }, reach] } };
+      })];
+  }
+
+  /** Wednesday: each shop's digest, scheduled for Thursday. Once per week. */
+  async createWeeklyDigests(now = new Date()): Promise<Campaign[]> {
     const settings = await getEmailSettings();
     const sendAt = nextWeekdayAt(now, settings.digest.send_day, settings.digest.send_time);
-    const tag = `digest-${ukDate(sendAt).date}`;
-    const [existing] = await getDb().select().from(emailCampaigns).where(and(eq(emailCampaigns.kind, 'weekly_digest'), eq(emailCampaigns.utmCampaign, tag)));
-    // A digest left in draft (scheduling failed last time) is scheduled now.
-    if (existing?.status === 'draft') return this.campaigns.schedule(existing.id, { scheduledAt: sendAt, actor: 'system', now });
-    if (existing) return existing;
-    const created = await this.campaigns.create(
-      {
-        name: `Weekly digest ${ukDate(sendAt).date}`,
-        kind: 'weekly_digest',
-        segment: { status: 'all' },
-        templateKey: 'weekly_digest',
-        scheduledAt: sendAt,
-        sendWindowMinutes: settings.digest.window_minutes,
-        utmCampaign: tag,
-      },
-      'system',
-    );
-    return this.campaigns.schedule(created.id, { scheduledAt: sendAt, actor: 'system', now });
+    const out: Campaign[] = [];
+    for (const { shop, suffix, segment } of await this.digestShops()) {
+      const tag = `digest-${ukDate(sendAt).date}${suffix}`;
+      const [existing] = await getDb().select().from(emailCampaigns).where(and(eq(emailCampaigns.kind, 'weekly_digest'), eq(emailCampaigns.utmCampaign, tag)));
+      // A digest left in draft (scheduling failed last time) is scheduled now.
+      if (existing?.status === 'draft') {
+        out.push(await this.campaigns.schedule(existing.id, { scheduledAt: sendAt, actor: 'system', now }));
+        continue;
+      }
+      if (existing) {
+        out.push(existing);
+        continue;
+      }
+      const created = await this.campaigns.create(
+        {
+          name: `Weekly digest ${ukDate(sendAt).date}${shop && suffix ? ` · ${shop.displayName}` : ''}`,
+          kind: 'weekly_digest',
+          segment,
+          templateKey: 'weekly_digest',
+          scheduledAt: sendAt,
+          sendWindowMinutes: settings.digest.window_minutes,
+          utmCampaign: tag,
+          brandId: shop?.id ?? null,
+        },
+        'system',
+      );
+      out.push(await this.campaigns.schedule(created.id, { scheduledAt: sendAt, actor: 'system', now }));
+    }
+    return out;
+  }
+
+  /** The main shop's digest (and the others' with it). */
+  async createWeeklyDigest(now = new Date()): Promise<Campaign> {
+    const all = await this.createWeeklyDigests(now);
+    if (!all[0]) throw new Error('no shop has its weekly digest switched on');
+    return all[0];
   }
 
   /** When the next digest goes, for the 48-hour rule. */
@@ -225,28 +278,44 @@ export class DigestService {
     return scheduled?.at ?? nextWeekdayAt(now, settings.digest.send_day, settings.digest.send_time);
   }
 
-  /** Daily: one new-product campaign for everything added in 24 hours. */
+  /** Daily: each digest shop's new-product campaign for what it added in 24 hours. */
+  async createNewProductRollups(now = new Date()): Promise<Campaign[]> {
+    const out: Campaign[] = [];
+    for (const { shop, suffix, segment } of await this.digestShops()) {
+      const added = await productCards(and(gte(products.createdAt, new Date(now.getTime() - DAY_MS)), lte(products.createdAt, now), shop ? offeredOnChannelSql(shop.channelId) : undefined));
+      if (added.length === 0) continue;
+      const tag = `new-${ukDate(now).date}${suffix}`;
+      const [existing] = await getDb().select().from(emailCampaigns).where(and(eq(emailCampaigns.kind, 'new_product'), eq(emailCampaigns.utmCampaign, tag)));
+      if (existing?.status === 'draft') {
+        out.push(await this.campaigns.schedule(existing.id, { scheduledAt: now, actor: 'system', now }));
+        continue;
+      }
+      if (existing) {
+        out.push(existing);
+        continue;
+      }
+      const created = await this.campaigns.create(
+        {
+          name: `New products ${ukDate(now).date}${shop && suffix ? ` · ${shop.displayName}` : ''}`,
+          kind: 'new_product',
+          segment,
+          templateKey: 'new_product_alert',
+          scheduledAt: now,
+          sendWindowMinutes: 60,
+          overrideGap: added.some((p) => p.hero),
+          utmCampaign: tag,
+          brandId: shop?.id ?? null,
+        },
+        'system',
+      );
+      out.push(await this.campaigns.schedule(created.id, { scheduledAt: now, actor: 'system', now }));
+    }
+    return out;
+  }
+
+  /** The main shop's roll-up, or the first shop's; null when nothing was added. */
   async createNewProductRollup(now = new Date()): Promise<Campaign | null> {
-    const added = await productCards(and(gte(products.createdAt, new Date(now.getTime() - DAY_MS)), lte(products.createdAt, now)));
-    if (added.length === 0) return null;
-    const tag = `new-${ukDate(now).date}`;
-    const [existing] = await getDb().select().from(emailCampaigns).where(and(eq(emailCampaigns.kind, 'new_product'), eq(emailCampaigns.utmCampaign, tag)));
-    if (existing?.status === 'draft') return this.campaigns.schedule(existing.id, { scheduledAt: now, actor: 'system', now });
-    if (existing) return existing;
-    const created = await this.campaigns.create(
-      {
-        name: `New products ${ukDate(now).date}`,
-        kind: 'new_product',
-        segment: { status: 'all' },
-        templateKey: 'new_product_alert',
-        scheduledAt: now,
-        sendWindowMinutes: 60,
-        overrideGap: added.some((p) => p.hero),
-        utmCampaign: tag,
-      },
-      'system',
-    );
-    return this.campaigns.schedule(created.id, { scheduledAt: now, actor: 'system', now });
+    return (await this.createNewProductRollups(now))[0] ?? null;
   }
 
   async buildNewProductFor(campaign: Campaign, contacts: Contact[], now: Date): Promise<Map<string, ContactContent>> {
@@ -254,7 +323,8 @@ export class DigestService {
     const policy = policyFrom(settings);
     const out = new Map<string, ContactContent>();
     const since = new Date((campaign.scheduledAt ?? now).getTime() - DAY_MS);
-    const added = await productCards(and(gte(products.createdAt, since), lte(products.createdAt, now)));
+    const shop = await getBrand(campaign.brandId);
+    const added = await productCards(and(gte(products.createdAt, since), lte(products.createdAt, now), shop ? offeredOnChannelSql(shop.channelId) : undefined));
     const digestDue = (await this.nextDigestAt(now, settings)).getTime() - now.getTime() < settings.digest_due_skip_hours * HOUR_MS;
     for (const c of contacts) {
       if (digestDue) {
@@ -279,7 +349,7 @@ export class DigestService {
 
 const digest = new DigestService();
 
-registerContentBuilder('weekly_digest', (_c, contacts, now) => digest.buildFor(contacts, now));
+registerContentBuilder('weekly_digest', async (c, contacts, now) => digest.buildFor(contacts, now, undefined, await getBrand(c.brandId)));
 registerContentBuilder('new_product', (c, contacts, now) => digest.buildNewProductFor(c, contacts, now));
 // Everyone considered for a digest has their window moved on, sent or not.
 registerAfterExpand('weekly_digest', async (_c, considered, now) => {

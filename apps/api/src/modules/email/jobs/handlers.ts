@@ -101,15 +101,15 @@ export function installEmailHandlers(logger: Logger): void {
     const s = await getEmailSettings();
     const now = new Date();
     if (!reached(now, s.digest.draft_day, s.digest.draft_time)) return;
-    const c = await digest.createWeeklyDigest(now);
-    log.info({ campaignId: c.id, status: c.status, audience: c.audienceCount }, 'weekly digest ready');
+    for (const c of await digest.createWeeklyDigests(now)) {
+      log.info({ campaignId: c.id, status: c.status, audience: c.audienceCount, shop: c.brandId }, 'weekly digest ready');
+    }
   });
   setHandler('email-new-product-rollup', async () => {
     const s = await getEmailSettings();
     const now = new Date();
     if (!reached(now, null, s.new_product_rollup_time)) return;
-    const c = await digest.createNewProductRollup(now);
-    if (c) log.info({ campaignId: c.id }, 'new-product roll-up ready');
+    for (const c of await digest.createNewProductRollups(now)) log.info({ campaignId: c.id, shop: c.brandId }, 'new-product roll-up ready');
   });
 
   setHandler('email-dns-check', async () => {

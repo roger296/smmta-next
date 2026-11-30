@@ -82,6 +82,25 @@ export const useChannelModes = () =>
 
 export const useContactChannels = (id: string) => useQuery({ queryKey: mk.contact(id), queryFn: () => apiFetch<ContactChannels>(`/messaging/contacts/${id}`) });
 
+export interface ShopReportRow {
+  brandId: string | null;
+  shop: string;
+  channel: Channel;
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  bounced: number;
+  complained: number;
+  dropped: number;
+  orders: number;
+  revenueExVat: number;
+  revenuePer1000: number;
+}
+
+export const useShopReport = (days: number) =>
+  useQuery({ queryKey: ['email', 'messaging', 'report', days] as const, queryFn: () => apiFetch<ShopReportRow[]>('/messaging/reports', { searchParams: { days } }) });
+
 export const CONSENT_LABEL: Record<ChannelConsent, string> = {
   none: 'No consent',
   transactional_only: 'Transactional only',

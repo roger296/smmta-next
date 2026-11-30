@@ -31,7 +31,7 @@ import { DigestService } from '../services/digest.service.js';
 import type { Contact } from '../services/contacts.service.js';
 import { AudiencesService } from '../../messaging/audiences.service.js';
 import { listCounts } from '../../messaging/backfill.service.js';
-import { defaultBrand, listBrands } from '../../messaging/brands.service.js';
+import { defaultBrand, getBrand, listBrands } from '../../messaging/brands.service.js';
 import { MessagingConsentService } from '../../messaging/consent.service.js';
 
 export interface ToolContext {
@@ -169,7 +169,7 @@ export const EMAIL_TOOLS: EmailTool[] = [
           content: a.content as Block[],
           scheduledAt: a.scheduled_at ? new Date(a.scheduled_at) : null,
           sendWindowMinutes: a.send_window_minutes,
-          brandId: (await shopRef(a.shop))?.id ?? null,
+          brandId: (await shopRef(a.shop))?.id,
         },
         ctx.actor,
       );
@@ -203,7 +203,7 @@ export const EMAIL_TOOLS: EmailTool[] = [
       const digest = new DigestService();
       const per =
         c.kind === 'weekly_digest'
-          ? async (contact: Contact) => (await digest.buildFor([contact], new Date())).get(contact.id)?.blocks ?? null
+          ? async (contact: Contact) => (await digest.buildFor([contact], new Date(), undefined, await getBrand(c.brandId))).get(contact.id)?.blocks ?? null
           : undefined;
       const previews = await renderForSamples({ id: c.id, templateKey: c.templateKey, class: c.class, kind: c.kind, subject: c.subject, preheader: c.preheader, content: c.content as Block[], utmCampaign: c.utmCampaign, brandId: c.brandId }, 3, per);
       return previews.map((p) => ({ label: p.label, subject: p.subject, text: p.text, ...(a.html ? { html: p.html } : {}) }));
@@ -374,6 +374,12 @@ export const EMAIL_TOOLS: EmailTool[] = [
       await svc.remove(found.id);
       return { deleted: found.name };
     },
+  },
+  {
+    name: 'email_get_shop_report',
+    description: 'Messages, opens, clicks, bounces and the orders and revenue credited to them over the last `days`, split by shop and channel. Orders count under their own recorded shop. Optional kind (manual, weekly_digest, abandoned_cart, …). Read only.',
+    input: { days: z.number().int().min(1).max(730).default(30), kind: z.string().optional() },
+    handler: (a) => new ReportsService().shopReport(a.days, new Date(), a.kind),
   },
   {
     name: 'email_set_shop_opt_out',

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { patch, post, put, useEmailMutation } from '@/features/email/api';
 import { Field, errorText, selectClass } from '@/features/email/ui';
-import { useChannelModes, useLists, useShops, type Shop } from '@/features/messaging/api';
+import { useChannelModes, useLists, useShopReport, useShops, type Shop } from '@/features/messaging/api';
 
 /**
  * Shops and lists (docs/messaging/SPEC.md 4.1, D2, D3). Each shop sends under
@@ -135,6 +135,41 @@ function ListsCard() {
   );
 }
 
+function ReportCard() {
+  const [days, setDays] = useState(30);
+  const { data, error } = useShopReport(days);
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between">
+        <CardTitle className="text-base">By shop and channel</CardTitle>
+        <select aria-label="Report period" className={`${selectClass} w-40`} value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          {[7, 30, 90, 365].map((d) => <option key={d} value={d}>Last {d} days</option>)}
+        </select>
+      </CardHeader>
+      <CardContent className="overflow-x-auto text-sm">
+        {error && <p className="text-red-600">{errorText(error)}</p>}
+        <table className="w-full">
+          <thead>
+            <tr className="text-left">
+              <th>Shop</th><th>Channel</th><th>Sent</th><th>Delivered</th><th>Clicked</th><th>Bounced</th><th>Complaints</th><th>Orders</th><th>Revenue (ex VAT)</th><th>Per 1,000 sent</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(data ?? []).map((r) => (
+              <tr key={`${r.brandId}-${r.channel}`} className="border-t border-[var(--color-border)]">
+                <td className="py-1">{r.shop}</td><td>{r.channel}</td><td>{r.sent}</td><td>{r.delivered}</td><td>{r.clicked}</td><td>{r.bounced}</td><td>{r.complained}</td><td>{r.orders}</td>
+                <td>£{r.revenueExVat.toFixed(2)}</td><td>£{r.revenuePer1000.toFixed(2)}</td>
+              </tr>
+            ))}
+            {data && data.length === 0 && <tr><td colSpan={10} className="py-2 text-[var(--color-muted-foreground)]">Nothing sent in this period.</td></tr>}
+          </tbody>
+        </table>
+        <p className="mt-2 text-xs text-[var(--color-muted-foreground)]">An order counts under the shop it was placed at, whichever shop’s message led to it.</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 function ShopsPage() {
   const { data, error } = useShops();
   const { data: modes } = useChannelModes();
@@ -147,6 +182,7 @@ function ShopsPage() {
           Sending: email <strong>{modes.modes.email}</strong> · SMS <strong>{modes.modes.sms}</strong> · WhatsApp <strong>{modes.modes.whatsapp}</strong>. Each channel is switched on separately on the server.
         </p>
       )}
+      <ReportCard />
       {data.shops.map((s) => <ShopEditor key={s.id} shop={s} />)}
       <AddShop channels={data.channelsWithoutShop} />
       <ListsCard />

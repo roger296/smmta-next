@@ -114,6 +114,7 @@ describe('calling every tool', () => {
     await expect(call('email_approve_campaign', { id: paused.id })).rejects.toThrow(/approval needs a person/);
 
     // Shops and audiences (docs/messaging phase 2).
+    expect(Array.isArray(await call('email_get_shop_report', { days: 7 }))).toBe(true);
     const shops = await call('email_list_shops');
     expect(Array.isArray(shops.shops)).toBe(true);
     const audienceName = `MCP audience ${Date.now()}`;

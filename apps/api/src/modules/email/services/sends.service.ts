@@ -7,7 +7,7 @@
  * Nothing in this file talks to SendGrid; the sender job does (section 6),
  * and re-runs the gate at send time because consent can change in between.
  */
-import { and, desc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { getDb } from '../../../config/database.js';
 import { getSingletonCompanyId } from '../../../shared/auth/company.js';
 import { emailSends, type EmailClass } from '../../../db/schema/index.js';
@@ -124,7 +124,7 @@ export class SendsService {
 
   /** A contact's queued send of this kind that is still waiting (not_before
    *  in the future), for roll-ups to join. */
-  async waitingSend(contactId: string, kind: string, now: Date, ex: Executor = getDb()): Promise<EmailSend | undefined> {
+  async waitingSend(contactId: string, kind: string, now: Date, ex: Executor = getDb(), brandId?: string | null): Promise<EmailSend | undefined> {
     const [row] = await ex
       .select()
       .from(emailSends)
@@ -134,6 +134,8 @@ export class SendsService {
           eq(emailSends.kind, kind),
           eq(emailSends.status, 'queued'),
           gt(emailSends.notBefore, now),
+          // One shop's email never carries another shop's items.
+          brandId === undefined ? undefined : brandId === null ? isNull(emailSends.brandId) : eq(emailSends.brandId, brandId),
         ),
       )
       .orderBy(emailSends.notBefore)

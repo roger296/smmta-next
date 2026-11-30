@@ -184,3 +184,79 @@ The full API suite passes: 1,450 tests.
 **After deploying:** nothing to run. Check **Messaging → Shops and lists**:
 - the Clothes Shop's web address;
 - each list's usual shop.
+
+## Phase 3 — Digest, automations and reports per shop
+
+No migration.
+
+**Products a shop sells** (`modules/messaging/shop-products.ts`): the
+storefront's own rule. A product is offered on a shop's sales channel when it
+has a `product_channels` row for that channel, or no rows at all. Every
+product a shop's email shows passes this test.
+
+**The digest (SPEC 5.3):**
+- Each active shop with **Weekly digest** switched on gets its own digest and
+  its own daily new-product roll-up. Each shows only the products that shop
+  sells.
+- Who gets which:
+  - A shop's digest goes to the people connected to it.
+  - The main shop's digest also goes to people connected to no shop, so
+    nobody who got the single digest before drops out.
+  - If no shop is at `STOREFRONT_BASE_URL`, one digest in the house style goes
+    to everyone the shops' own digests don't reach.
+- A shop whose digest is by category leaves out the weekly material
+  paragraphs and deals, because they are written for filament.
+- Tags: `digest-<date>` for the main shop and `digest-<date>-<shop slug>` for
+  the others, and the same pattern for `new-…`.
+- The marketing gap still applies to each person across all shops. Someone
+  connected to two shops gets one CleverDeals marketing email per gap, which
+  is the D1 single consent at work. The Clothes Shop's digest ships off.
+
+**Automations follow the shop:**
+
+| Automation | Sends as | Products shown |
+| --- | --- | --- |
+| Abandoned basket | the basket's shop | — |
+| Welcome | the shop the person signed up at | that shop's best-sellers |
+| Post-purchase tips and review request | the order's shop | — |
+| Win-back | the shop of the last order | that shop's new arrivals and best-sellers |
+| Replenishment | the order's shop, only for shops that sell by material or orders with no recorded shop | — |
+| Back in stock | the shop the request came from | — |
+| Subscription and price drop | the main shop | only products the main shop sells |
+
+- A review request for something that isn't filament asks "how you got on
+  with your order" rather than "how it printed".
+- A waiting back-in-stock email only takes more items from the same shop.
+
+**Reports (SPEC 5.6):**
+- `ReportsService.shopReport(days, now, kind?)` shows messages, engagement,
+  and the orders and revenue credited to them, by shop and by channel.
+- An order counts under its own recorded shop, so a filament email that sells
+  clothes credits the Clothes Shop. An order with no recorded shop counts
+  under the shop of the message.
+- Where to see it:
+  - in the admin under **Messaging → Shops and lists**;
+  - at `GET /api/v1/messaging/reports`;
+  - with the MCP tool `email_get_shop_report`.
+
+**Also:**
+- A flat segment can be nested inside a rule tree as it is, e.g.
+  `{"none": [{"lists_any": ["BWC"]}]}`.
+- Adding a second shop for a sales channel answers 409 with the shop's name,
+  rather than a 500.
+- The test fixtures' "unique" addresses now include a random part. Two test
+  workers that loaded them in the same millisecond could hand out the same
+  address.
+
+**Tests:**
+- `src/modules/messaging/shop-digest-automations.test.ts` (10) covers:
+  - what a shop sells;
+  - one digest per shop and who each reaches;
+  - each digest's products;
+  - roll-ups per shop;
+  - baskets, review requests, replenishment, welcome and back in stock by shop;
+  - the report crediting an order to its own shop.
+- The full API suite passes on a fresh database: 1,485 tests.
+
+**After deploying:** nothing to run. To give the Clothes Shop a digest,
+switch it on in **Messaging → Shops and lists**.

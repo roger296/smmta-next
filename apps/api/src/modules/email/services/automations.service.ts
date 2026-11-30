@@ -25,6 +25,12 @@
  *  price_drop     a product in someone's interests fell 10% or more, or is
  *                 nearly sold out; at most one a week per person.
  *
+ * Each send goes out as a shop (docs/messaging/SPEC.md 5.3): the basket's,
+ * the sign-up's, the order's; win-back the shop of the last order;
+ * replenishment only for orders from a shop that sells by material (and
+ * orders with no recorded shop). Products shown are ones that shop sells.
+ * Subscription and price-drop mail goes as the main shop.
+ *
  * Not built as automations, on purpose (BUILD_LOG section 12): pre-order and
  * subscription renewal notices, which the existing notification agent
  * already sends; and the trade digest, which is the weekly digest showing
@@ -33,6 +39,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import { getDb } from '../../../config/database.js';
 import {
+  contactBrands,
   customerOrders,
   customers,
   emailCarts,
@@ -56,6 +63,8 @@ import { ContactsService } from './contacts.service.js';
 import { SendsService } from './sends.service.js';
 import { getEmailSettings } from './settings.service.js';
 import { VerificationService } from './verification.service.js';
+import { brandForChannel, getBrand, shopAtStorefrontUrl, type Brand } from '../../messaging/brands.service.js';
+import { offeredOn } from '../../messaging/shop-products.js';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -68,6 +77,8 @@ export interface Candidate {
   templateKey: string;
   idempotencyKey: string;
   data: Record<string, unknown>;
+  /** The shop it goes out as; the main shop when left out. */
+  brandId?: string | null;
 }
 
 export interface AutomationModule {
@@ -104,6 +115,45 @@ async function freeStock(productIds: string[]): Promise<Map<string, number>> {
   return new Map(rows.map((r) => [r.id, r.n]));
 }
 
+/** A sales channel's shop, cached per run. */
+function shopCache() {
+  const memo = new Map<string, Promise<Brand | undefined>>();
+  return (channelId: string | null | undefined) => {
+    if (!channelId) return Promise.resolve(undefined);
+    if (!memo.has(channelId)) memo.set(channelId, brandForChannel(channelId));
+    return memo.get(channelId)!;
+  };
+}
+
+/** Cards a shop sells, in the order given. */
+async function forShop(list: ProductCard[], shop: Brand | undefined | null): Promise<ProductCard[]> {
+  if (!shop) return list;
+  const ok = await offeredOn(list.map((p) => p.productId), shop.channelId);
+  return list.filter((p) => ok.has(p.productId));
+}
+
+/** The shop a contact signed up at (their earliest sign-up connection). */
+async function signupShop(contactId: string): Promise<string | undefined> {
+  const [row] = await getDb()
+    .select({ brandId: contactBrands.brandId })
+    .from(contactBrands)
+    .where(and(eq(contactBrands.contactId, contactId), eq(contactBrands.via, 'signup')))
+    .orderBy(contactBrands.firstSeenAt)
+    .limit(1);
+  return row?.brandId;
+}
+
+/** The shop a contact last ordered from. */
+async function lastOrderShop(contactId: string): Promise<string | undefined> {
+  const [row] = await getDb()
+    .select({ brandId: contactBrands.brandId })
+    .from(contactBrands)
+    .where(and(eq(contactBrands.contactId, contactId), eq(contactBrands.isCustomer, true), isNotNull(contactBrands.lastOrderAt)))
+    .orderBy(desc(contactBrands.lastOrderAt))
+    .limit(1);
+  return row?.brandId;
+}
+
 function median(xs: number[]): number {
   const s = [...xs].sort((a, b) => a - b);
   const m = Math.floor(s.length / 2);
@@ -122,6 +172,7 @@ export const replenishment: AutomationModule = {
         productId: orderLines.productId,
         quantity: orderLines.quantity,
         orderDate: customerOrders.orderDate,
+        salesChannelId: customerOrders.salesChannelId,
         contactId: customers.contactId,
         name: products.name,
         groupName: productGroups.name,
@@ -150,8 +201,12 @@ export const replenishment: AutomationModule = {
       .from(emailSends)
       .where(and(eq(emailSends.kind, 'replenishment'), sql`${emailSends.idempotencyKey} like 'replenish:%:1'`));
     const sentAt = new Map(firstSends.map((f) => [f.key, f.sentAt]));
+    const shopOf = shopCache();
 
     for (const { material, line, lines } of latest) {
+      // Running out is a filament idea: only shops that sell by material.
+      const shop = await shopOf(line.salesChannelId);
+      if (shop && shop.digestKind !== 'materials') continue;
       const dates = [...new Set(lines.map((l) => l.orderDate))].sort();
       let lifeDays = (s.replenishment_days[material] ?? s.replenishment_days.default ?? 49) * Math.max(1, Math.round(Number(line.quantity)));
       if (dates.length >= 2) {
@@ -163,11 +218,11 @@ export const replenishment: AutomationModule = {
       const card = productCards.get(line.productId);
       const data = { material, blocks: card ? ([{ type: 'ProductGrid', props: { products: [card], cta: 'add' } }] as Block[]) : [] };
       const key1 = `replenish:${line.lineId}:1`;
-      if (due(first, now)) out.push({ contactId: line.contactId!, class: 'marketing', kind: 'replenishment', templateKey: 'replenishment_1', idempotencyKey: key1, data });
+      if (due(first, now)) out.push({ contactId: line.contactId!, class: 'marketing', kind: 'replenishment', templateKey: 'replenishment_1', idempotencyKey: key1, data, brandId: shop?.id });
       const s1 = sentAt.get(key1);
       if (s1) {
         const second = new Date(s1.getTime() + Number(c.follow_up_days) * DAY_MS);
-        if (due(second, now)) out.push({ contactId: line.contactId!, class: 'marketing', kind: 'replenishment', templateKey: 'replenishment_2', idempotencyKey: `replenish:${line.lineId}:2`, data });
+        if (due(second, now)) out.push({ contactId: line.contactId!, class: 'marketing', kind: 'replenishment', templateKey: 'replenishment_2', idempotencyKey: `replenish:${line.lineId}:2`, data, brandId: shop?.id });
       }
     }
     return out;
@@ -189,6 +244,7 @@ export const abandonedCart: AutomationModule = {
     const ids = [...new Set(carts.flatMap((r) => r.cart.lines.map((l) => l.productId)))];
     const productCards = await cards(ids);
     const stock = await freeStock(ids);
+    const shopOf = shopCache();
     for (const { cart, lastOrderAt } of carts) {
       // Ordered since: the sequence stops.
       if (lastOrderAt && lastOrderAt >= cart.updatedAt) {
@@ -196,6 +252,7 @@ export const abandonedCart: AutomationModule = {
         continue;
       }
       if (cart.lines.length === 0) continue;
+      const shop = await shopOf(cart.salesChannelId);
       steps.forEach((h, i) => {
         const step = i + 1;
         if (step === 3 && !c.discount_allowed) return;
@@ -207,7 +264,7 @@ export const abandonedCart: AutomationModule = {
         const low = cart.lines.map((l) => ({ l, n: stock.get(l.productId) ?? 0 })).find((x) => x.n > 0 && x.n < 5);
         const blocks: Block[] = [{ type: 'CartContents', props: { lines, stockNote: step >= 2 && low ? `Only ${low.n} left of ${productCards.get(low.l.productId)?.name ?? 'one of these'}.` : undefined } }];
         if (step === 3 && c.discount_code) blocks.push({ type: 'Text', props: { body: `Use code ${String(c.discount_code)} at checkout.` } });
-        out.push({ contactId: cart.contactId, class: 'marketing', kind: 'abandoned_cart', templateKey: `abandoned_cart_${step}`, idempotencyKey: `cart:${cart.id}:${step}`, data: { blocks } });
+        out.push({ contactId: cart.contactId, class: 'marketing', kind: 'abandoned_cart', templateKey: `abandoned_cart_${step}`, idempotencyKey: `cart:${cart.id}:${step}`, data: { blocks }, brandId: shop?.id });
       });
     }
     return out;
@@ -224,17 +281,19 @@ export const welcome: AutomationModule = {
       .select()
       .from(emailContacts)
       .where(and(eq(emailContacts.consentSource, 'signup_form'), eq(emailContacts.marketingStatus, 'all'), isNull(emailContacts.lastOrderAt), gte(emailContacts.consentAt, new Date(now.getTime() - ((days.at(-1) ?? 10) + 3) * DAY_MS))));
-    const best = await bestSellers(now, 12);
+    const best = await bestSellers(now, 40);
     const out: Candidate[] = [];
     for (const contact of rows) {
+      const brandId = await signupShop(contact.id);
+      const shopBest = await forShop(best, brandId ? await getBrand(brandId) : await shopAtStorefrontUrl());
       days.forEach((d, i) => {
         const step = i + 1;
         if (!due(new Date(contact.consentAt!.getTime() + d * DAY_MS), now)) return;
         const material = MATERIAL_KEYS.find((k) => isInterested(contact.interests, k, now, policy));
-        const picks = best.filter((b) => !material || b.interestKeys?.includes(material)).slice(0, 4);
-        const blocks: Block[] = step === 1 ? [] : [{ type: 'ProductGrid', props: { title: material ? `Best-sellers in ${materialName(material)}` : 'Best-sellers', products: picks.length ? picks : best.slice(0, 4), cta: 'view' } }];
+        const picks = shopBest.filter((b) => !material || b.interestKeys?.includes(material)).slice(0, 4);
+        const blocks: Block[] = step === 1 || shopBest.length === 0 ? [] : [{ type: 'ProductGrid', props: { title: material && picks.length ? `Best-sellers in ${materialName(material)}` : 'Best-sellers', products: picks.length ? picks : shopBest.slice(0, 4), cta: 'view' } }];
         if (step === 3 && c.discount_allowed && c.discount_code) blocks.push({ type: 'Text', props: { body: `Use code ${String(c.discount_code)} on your first order.` } });
-        out.push({ contactId: contact.id, class: 'marketing', kind: 'welcome', templateKey: `welcome_${step}`, idempotencyKey: `welcome:${contact.id}:${step}`, data: { material, ...(blocks.length ? { blocks } : {}) } });
+        out.push({ contactId: contact.id, class: 'marketing', kind: 'welcome', templateKey: `welcome_${step}`, idempotencyKey: `welcome:${contact.id}:${step}`, data: { material, ...(blocks.length ? { blocks } : {}) }, brandId });
       });
     }
     return out;
@@ -263,13 +322,15 @@ export const postPurchase: AutomationModule = {
     const db = getDb();
     const since = new Date(now.getTime() - 40 * DAY_MS).toISOString().slice(0, 10);
     const orders = await db
-      .select({ id: customerOrders.id, shipped: customerOrders.shippedDate, delivered: customerOrders.deliveryDate, contactId: customers.contactId })
+      .select({ id: customerOrders.id, shipped: customerOrders.shippedDate, delivered: customerOrders.deliveryDate, contactId: customers.contactId, salesChannelId: customerOrders.salesChannelId })
       .from(customerOrders)
       .innerJoin(customers, eq(customerOrders.customerId, customers.id))
       .where(and(isNotNull(customers.contactId), isNotNull(customerOrders.shippedDate), gte(customerOrders.shippedDate, since), isNull(customerOrders.deletedAt)));
     const tips = new Map((await db.select().from(emailMaterialContent)).map((t) => [t.key, t.markdown]));
     const out: Candidate[] = [];
+    const shopOf = shopCache();
     for (const o of orders) {
+      const shop = await shopOf(o.salesChannelId);
       const deliveredAt = o.delivered ? new Date(`${o.delivered}T12:00:00Z`) : new Date(Date.parse(`${o.shipped}T12:00:00Z`) + 2 * DAY_MS);
       const lines = await db
         .select({ productId: orderLines.productId, name: products.name, groupName: productGroups.name })
@@ -279,13 +340,17 @@ export const postPurchase: AutomationModule = {
         .where(eq(orderLines.orderId, o.id));
       const material = lines.flatMap((l) => interestKeysForProduct(l)).find((k) => k.startsWith('material:'));
       if (due(new Date(deliveredAt.getTime() + Number(c.tips_days) * DAY_MS), now) && material && tips.get(material)) {
-        out.push({ contactId: o.contactId!, class: 'service', kind: 'post_purchase', templateKey: 'post_purchase_tips', idempotencyKey: `post:${o.id}:tips`, data: { material, blocks: [{ type: 'FeaturedText', props: { heading: `Printing with ${materialName(material)}`, markdown: tips.get(material)! } }] } });
+        out.push({ contactId: o.contactId!, class: 'service', kind: 'post_purchase', templateKey: 'post_purchase_tips', idempotencyKey: `post:${o.id}:tips`, data: { material, blocks: [{ type: 'FeaturedText', props: { heading: `Printing with ${materialName(material)}`, markdown: tips.get(material)! } }] }, brandId: shop?.id });
       }
       if (due(new Date(deliveredAt.getTime() + Number(c.review_days) * DAY_MS), now)) {
         const card = (await cards(lines.slice(0, 1).map((l) => l.productId))).get(lines[0]?.productId ?? '');
-        const blocks: Block[] = [{ type: 'Text', props: { body: 'We would be glad to hear how your order printed. A short review helps other makers choose, and tells us what to stock next.' } }];
+        // Filament gets the printing wording; anything else a plain one.
+        const body = material
+          ? 'We would be glad to hear how your order printed. A short review helps other makers choose, and tells us what to stock next.'
+          : 'We would be glad to hear how you got on with your order. A short review helps other customers choose, and tells us what to stock next.';
+        const blocks: Block[] = [{ type: 'Text', props: { body } }];
         if (card) blocks.push({ type: 'ProductGrid', props: { title: 'Review it here', products: [card], cta: 'view' } });
-        out.push({ contactId: o.contactId!, class: 'service', kind: 'post_purchase', templateKey: 'review_request', idempotencyKey: `post:${o.id}:review`, data: { blocks } });
+        out.push({ contactId: o.contactId!, class: 'service', kind: 'post_purchase', templateKey: 'review_request', idempotencyKey: `post:${o.id}:review`, data: { blocks }, brandId: shop?.id });
       }
     }
     return out;
@@ -297,7 +362,8 @@ export const winback: AutomationModule = {
   async evaluate(now, s) {
     const c = cfg(s, 'winback');
     const policy = policyFrom(s);
-    const best = await bestSellers(now, 12);
+    const best = await bestSellers(now, 40);
+    const main = await shopAtStorefrontUrl();
     const out: Candidate[] = [];
     for (const [step, days] of [[1, Number(c.first_days)], [2, Number(c.second_days)]] as const) {
       const from = new Date(now.getTime() - (days + 3) * DAY_MS);
@@ -313,10 +379,13 @@ export const winback: AutomationModule = {
           .from(products)
           .where(and(eq(products.isPublished, true), gte(products.createdAt, contact.lastOrderAt!)))
           .limit(50);
-        const fresh = [...(await cards(since.map((p) => p.id))).values()].filter((p) => !material || p.interestKeys?.includes(material)).slice(0, 4);
-        const blocks: Block[] = [{ type: 'ProductGrid', props: { title: fresh.length ? 'New since you last visited' : 'Our best-sellers', products: fresh.length ? fresh : best.slice(0, 4), cta: 'view' } }];
+        const brandId = await lastOrderShop(contact.id);
+        const shop = brandId ? await getBrand(brandId) : main;
+        const fresh = (await forShop([...(await cards(since.map((p) => p.id))).values()], shop)).filter((p) => !material || p.interestKeys?.includes(material)).slice(0, 4);
+        const shopBest = (await forShop(best, shop)).slice(0, 4);
+        const blocks: Block[] = [{ type: 'ProductGrid', props: { title: fresh.length ? 'New since you last visited' : 'Our best-sellers', products: fresh.length ? fresh : shopBest, cta: 'view' } }];
         if (step === 2 && c.discount_allowed && c.discount_code) blocks.push({ type: 'Text', props: { body: `Use code ${String(c.discount_code)} on your next order.` } });
-        out.push({ contactId: contact.id, class: 'marketing', kind: 'winback', templateKey: `winback_${step}`, idempotencyKey: `winback:${contact.id}:${contact.lastOrderAt!.toISOString().slice(0, 10)}:${step}`, data: { blocks } });
+        out.push({ contactId: contact.id, class: 'marketing', kind: 'winback', templateKey: `winback_${step}`, idempotencyKey: `winback:${contact.id}:${contact.lastOrderAt!.toISOString().slice(0, 10)}:${step}`, data: { blocks }, brandId: shop?.id });
       }
     }
     return out;
@@ -335,7 +404,7 @@ export const subscriptionAdd: AutomationModule = {
       .where(and(eq(subscriptions.status, 'active'), gte(subscriptions.renewsAt, new Date(at.getTime() - DAY_MS)), lte(subscriptions.renewsAt, at)));
     const out: Candidate[] = [];
     const contacts = new ContactsService();
-    const best = await bestSellers(now, 4);
+    const best = (await forShop(await bestSellers(now, 40), await shopAtStorefrontUrl())).slice(0, 4);
     for (const r of rows) {
       if (!r.email) continue;
       const contact = await contacts.getByEmail(r.email);
@@ -365,7 +434,11 @@ export const priceDrop: AutomationModule = {
       const n = stock.get(p.id) ?? 0;
       return n > 0 && n < Number(c.low_stock);
     }).map((p) => p.id);
-    const all = await cards([...new Set([...dropped, ...lowIds])]);
+    // Price-drop mail goes as the main shop: only products it sells.
+    const mainShop = await shopAtStorefrontUrl();
+    const candidatesIds = [...new Set([...dropped, ...lowIds])];
+    const sold = await offeredOn(candidatesIds, mainShop?.channelId);
+    const all = await cards(candidatesIds.filter((id) => sold.has(id)));
     if (all.size === 0) return [];
     const contacts = await db.select().from(emailContacts).where(and(eq(emailContacts.marketingStatus, 'all'), sql`${emailContacts.interests} <> '{}'::jsonb`));
     const week = `${now.getUTCFullYear()}-w${Math.floor((now.getTime() - Date.UTC(now.getUTCFullYear(), 0, 1)) / (7 * DAY_MS))}`;
