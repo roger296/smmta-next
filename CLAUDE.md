@@ -195,7 +195,7 @@ Filament Store has its own visual identity but acknowledges the CleverDeals pare
 
 **Photography:** Clinical / catalogue (neutral background, sharp light, products centred). Product photos currently from `app.etailsupport.com` and `i.ebayimg.com` (allowed via `apps/store/next.config.js` remotePatterns).
 
-**Footer email:** `orders@filament.shop.cleverdeals.net` — full subdomain. NB the TLD is **.net**, not .com (handover doc had the wrong TLD). The *website* address `filament.shop.cleverdeals.net` is retired, but this mail address may still be in use: when retiring the domain, delete only its A/AAAA records and keep any MX/SPF/DKIM records until the shop's mail has moved to another address.
+**Contact email:** `sales@cleverdeals.net` — the one address customers are given in both shops (footer, legal pages, FAQ, checkout, the assistant) and the default From / Reply-To. Pages read it from `LEGAL.contactEmail` in each shop's `lib/legal.ts`; don't hard-code another. The old `orders@filament.shop…` and `orders@clothes.shop…` addresses are retired. (`unsubscribe@cleverdeals.net` is only the machine mailto in the List-Unsubscribe header.) When deleting the retired `filament.shop.cleverdeals.net` website records, remove only its A/AAAA records and leave any mail records until nothing sends from that name.
 
 ---
 
