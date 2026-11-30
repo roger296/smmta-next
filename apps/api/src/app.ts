@@ -33,6 +33,7 @@ import { notifyMeRoutes } from './modules/storefront/notify-me.routes.js';
 import { emailPublicRoutes } from './modules/email/public/public.routes.js';
 import { emailCartLinkRoutes } from './modules/email/public/cart-link.routes.js';
 import { emailMcpRoutes } from './modules/email/mcp/server.js';
+import { connectorOAuthRoutes } from './modules/mcp/oauth.routes.js';
 import { recordRoute } from './modules/mcp/catalogue.js';
 import { emailAdminRoutes } from './modules/email/admin/email-admin.routes.js';
 import { messagingAdminRoutes } from './modules/messaging/messaging-admin.routes.js';
@@ -230,6 +231,8 @@ export async function buildApp() {
   await app.register(emailCartLinkRoutes, { prefix: '/api/v1' });
   // The admin's MCP server (email tools): POST /api/mcp, key scope email:mcp.
   await app.register(emailMcpRoutes, { prefix: '/api' });
+  // Sign-in for the Claude connector (OAuth for claude.ai): /.well-known/* and /oauth/*.
+  await app.register(connectorOAuthRoutes);
   // Admin Messaging section (JWT).
   await app.register(emailAdminRoutes, { prefix: '/api/v1' });
   // Messaging: shops, lists, audiences, contact channels (JWT).

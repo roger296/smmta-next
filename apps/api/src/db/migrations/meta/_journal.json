@@ -400,6 +400,13 @@
       "when": 1796038597946,
       "tag": "0056_whatsapp",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796042649936,
+      "tag": "0057_oauth_connector",
+      "breakpoints": true
     }
   ]
 }

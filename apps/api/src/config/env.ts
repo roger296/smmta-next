@@ -98,6 +98,10 @@ const envSchema = z.object({
   // in-memory fake is used (dev/test), so the app boots without a key.
   MOLLIE_API_KEY: z.string().default(''),
   APP_BASE_URL: z.string().default('http://localhost:3000'),
+  /** The Claude connector's public origin, e.g. https://admin.cleverdeals.net:
+   *  the OAuth issuer and the MCP resource are built from it
+   *  (docs/MCP-CONNECTOR.md). Empty: APP_BASE_URL. */
+  CONNECTOR_PUBLIC_URL: z.string().default(''),
 
   // LLM (OpenRouter, §4.5). Empty key → the scripted fake is used (dev/test).
   OPENROUTER_API_KEY: z.string().default(''),
