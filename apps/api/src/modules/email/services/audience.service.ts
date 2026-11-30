@@ -6,37 +6,33 @@
  * gate run in code over the candidates, in one pass with one query for the
  * engagement history.
  */
-import { and, eq, gte, inArray, lt, notInArray, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { getDb } from '../../../config/database.js';
-import { emailContacts, emailSends, type EmailClass } from '../../../db/schema/index.js';
+import { contactBrandOptouts, emailContacts, type EmailClass } from '../../../db/schema/index.js';
+import { compileTree, describeTree, toTree } from '../../messaging/audience-rules.js';
 import { canSend } from '../lib/gate.js';
-import { isInterested, type InterestPolicy } from '../lib/interests.js';
+import type { InterestPolicy } from '../lib/interests.js';
 import { maskEmail } from '../lib/normalise.js';
 import type { EmailSettings } from '../lib/settings-defaults.js';
 import type { Contact } from './contacts.service.js';
 import { getEmailSettings } from './settings.service.js';
 
-export const segmentSchema = z
-  .object({
-    status: z.enum(['all', 'transactional_only', 'never']).optional(),
-    interests_any: z.array(z.string()).optional(),
-    interests_all: z.array(z.string()).optional(),
-    is_trade: z.boolean().optional(),
-    last_order_within_days: z.number().int().positive().optional(),
-    last_order_older_than_days: z.number().int().positive().optional(),
-    /** A click or an order within N days. */
-    engaged_within_days: z.number().int().positive().optional(),
-    source: z.string().optional(),
-    /** On any of these imported lists (email_contacts.lists), e.g. ["Maki"]. */
-    lists_any: z.array(z.string().min(1)).optional(),
-    exclude_campaign_ids: z.array(z.string().uuid()).optional(),
-    contact_ids: z.array(z.string().uuid()).optional(),
-  })
-  .strict();
-export type Segment = z.infer<typeof segmentSchema>;
+/**
+ * A segment is either the flat object the email system started with or an
+ * audience rule tree (docs/messaging/SPEC.md 5.5); both are validated by
+ * the rule compiler, which reads a flat segment as an `all` group.
+ */
+export const segmentSchema = z.record(z.unknown()).superRefine((v, ctx) => {
+  try {
+    toTree(v);
+  } catch (err) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: err instanceof Error ? err.message : String(err) });
+  }
+});
+export type Segment = Record<string, unknown>;
 
-const DAY_MS = 86_400_000;
 
 export interface AudienceOptions {
   class: EmailClass;
@@ -44,6 +40,8 @@ export interface AudienceOptions {
   now?: Date;
   overrideGap?: boolean;
   settings?: EmailSettings;
+  /** The shop it is sent as: its opt-outs are held back. */
+  brandId?: string | null;
 }
 
 export function policyFrom(s: EmailSettings): InterestPolicy {
@@ -55,49 +53,14 @@ export function policyFrom(s: EmailSettings): InterestPolicy {
   };
 }
 
-function where(segment: Segment, now: Date): SQL[] {
-  const w: SQL[] = [];
-  if (segment.status) w.push(eq(emailContacts.marketingStatus, segment.status));
-  if (segment.is_trade !== undefined) w.push(eq(emailContacts.isTrade, segment.is_trade));
-  if (segment.last_order_within_days) w.push(gte(emailContacts.lastOrderAt, new Date(now.getTime() - segment.last_order_within_days * DAY_MS)));
-  if (segment.last_order_older_than_days) w.push(lt(emailContacts.lastOrderAt, new Date(now.getTime() - segment.last_order_older_than_days * DAY_MS)));
-  if (segment.engaged_within_days) {
-    const since = new Date(now.getTime() - segment.engaged_within_days * DAY_MS);
-    w.push(sql`(${emailContacts.lastClickAt} >= ${since} or ${emailContacts.lastOrderAt} >= ${since})`);
-  }
-  if (segment.source) w.push(eq(emailContacts.consentSource, segment.source));
-  if (segment.lists_any?.length) w.push(sql`${emailContacts.lists} && ${sql.param(segment.lists_any)}::text[]`);
-  if (segment.contact_ids) w.push(segment.contact_ids.length ? inArray(emailContacts.id, segment.contact_ids) : sql`false`);
-  if (segment.exclude_campaign_ids?.length) {
-    w.push(
-      notInArray(
-        emailContacts.id,
-        getDb()
-          .select({ id: emailSends.contactId })
-          .from(emailSends)
-          .where(inArray(emailSends.campaignId, segment.exclude_campaign_ids)),
-      ),
-    );
-  }
-  return w;
-}
-
-/** The contacts matching the segment before the gate (interests applied). */
+/** The contacts matching the segment, before the gate. Every rule —
+ *  including decayed interests — runs in one SQL query. */
 export async function segmentContacts(segmentIn: unknown, now = new Date(), settingsIn?: EmailSettings): Promise<Contact[]> {
-  const segment = segmentSchema.parse(segmentIn ?? {});
   const settings = settingsIn ?? (await getEmailSettings());
   const policy = policyFrom(settings);
-  const conds = where(segment, now);
-  const rows = await getDb()
-    .select()
-    .from(emailContacts)
-    .where(conds.length ? and(...conds) : undefined)
-    .orderBy(emailContacts.createdAt);
-  return rows.filter((c) => {
-    if (segment.interests_any?.length && !segment.interests_any.some((k) => isInterested(c.interests, k, now, policy))) return false;
-    if (segment.interests_all?.length && !segment.interests_all.every((k) => isInterested(c.interests, k, now, policy))) return false;
-    return true;
-  });
+  const condition = await compileTree(toTree(segmentIn ?? {}), { now, halfLifeDays: policy.halfLifeDays, threshold: policy.threshold });
+  const c = alias(emailContacts, 'c');
+  return getDb().select().from(c).where(condition).orderBy(c.createdAt);
 }
 
 /** Unengaged-marketing streaks for many contacts in one query. */
@@ -133,29 +96,71 @@ export async function unengagedStreaks(contactIds: string[], limit: number): Pro
   return out;
 }
 
-/** Contact ids in the segment that the gate would let this email reach. */
-export async function buildAudience(segmentIn: unknown, opts: AudienceOptions): Promise<Contact[]> {
+/** Contacts opted out of a shop on email, among these. */
+async function optedOutOf(brandId: string | null | undefined, contactIds: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!brandId || contactIds.length === 0) return out;
+  for (let i = 0; i < contactIds.length; i += 5000) {
+    const rows = await getDb()
+      .select({ id: contactBrandOptouts.contactId })
+      .from(contactBrandOptouts)
+      .where(and(eq(contactBrandOptouts.brandId, brandId), eq(contactBrandOptouts.channel, 'email'), inArray(contactBrandOptouts.contactId, contactIds.slice(i, i + 5000))));
+    for (const r of rows) out.add(r.id);
+  }
+  return out;
+}
+
+/** Every candidate with the gate's verdict for this email. */
+async function judge(segmentIn: unknown, opts: AudienceOptions) {
   const now = opts.now ?? new Date();
   const settings = opts.settings ?? (await getEmailSettings());
   const candidates = await segmentContacts(segmentIn, now, settings);
-  const streaks = opts.class === 'marketing' ? await unengagedStreaks(candidates.map((c) => c.id), settings.unengaged_limit) : new Map();
-  return candidates.filter(
-    (c) =>
-      canSend(c, {
-        class: opts.class,
-        kind: opts.kind,
-        now,
-        settings,
-        overrideGap: opts.overrideGap,
-        unengagedStreak: streaks.get(c.id) ?? 0,
-      }).ok,
-  );
+  const ids = candidates.map((c) => c.id);
+  const streaks = opts.class === 'marketing' ? await unengagedStreaks(ids, settings.unengaged_limit) : new Map();
+  const optedOut = await optedOutOf(opts.brandId, ids);
+  return candidates.map((c) => ({
+    contact: c,
+    verdict: canSend(c, {
+      class: opts.class,
+      kind: opts.kind,
+      now,
+      settings,
+      overrideGap: opts.overrideGap,
+      unengagedStreak: streaks.get(c.id) ?? 0,
+      optedOutOfBrand: optedOut.has(c.id),
+    }),
+  }));
 }
 
-export async function previewSegment(segmentIn: unknown, opts: AudienceOptions): Promise<{ count: number; samples: Array<{ id: string; email: string; marketingStatus: string; isTrade: boolean }> }> {
-  const audience = await buildAudience(segmentIn, opts);
+/** The contacts in the segment that the gate would let this email reach. */
+export async function buildAudience(segmentIn: unknown, opts: AudienceOptions): Promise<Contact[]> {
+  return (await judge(segmentIn, opts)).filter((j) => j.verdict.ok).map((j) => j.contact);
+}
+
+export interface SegmentPreview {
+  /** After the gate: who the message would reach. */
+  count: number;
+  /** Before the gate: everyone the rules match. */
+  matched: number;
+  /** Why the others are left out, e.g. { transactional_only: 120, gap: 14 }. */
+  excluded: Record<string, number>;
+  /** The rules in words. */
+  description: string;
+  samples: Array<{ id: string; email: string; marketingStatus: string; isTrade: boolean }>;
+}
+
+export async function previewSegment(segmentIn: unknown, opts: AudienceOptions): Promise<SegmentPreview> {
+  const judged = await judge(segmentIn, opts);
+  const included = judged.filter((j) => j.verdict.ok).map((j) => j.contact);
+  const excluded: Record<string, number> = {};
+  for (const j of judged) if (!j.verdict.ok) excluded[j.verdict.reason] = (excluded[j.verdict.reason] ?? 0) + 1;
   return {
-    count: audience.length,
-    samples: audience.slice(0, 10).map((c) => ({ id: c.id, email: maskEmail(c.email), marketingStatus: c.marketingStatus, isTrade: c.isTrade })),
+    count: included.length,
+    matched: judged.length,
+    excluded,
+    description: capitalise(describeTree(toTree(segmentIn ?? {}))),
+    samples: included.slice(0, 10).map((c) => ({ id: c.id, email: maskEmail(c.email), marketingStatus: c.marketingStatus, isTrade: c.isTrade })),
   };
 }
+
+const capitalise = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);

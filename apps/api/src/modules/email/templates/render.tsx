@@ -23,6 +23,8 @@ import {
 import type { Contact } from '../services/contacts.service.js';
 import type { EmailSend } from '../services/sends.service.js';
 import { preferencesUrl, unsubscribeUrl } from '../lib/headers.js';
+import { currentShop, shopScopeOf, withShop, type ShopScope } from '../lib/shop-scope.js';
+import { getBrand, shopAtStorefrontUrl } from '../../messaging/brands.service.js';
 import { OFFER_BLOCKS, renderBlock, type Block } from './blocks.js';
 import { Layout } from './layout.js';
 import { storeUrl, trackLink, type LinkContext } from './links.js';
@@ -43,6 +45,8 @@ export interface RenderInput {
   firstName?: string | null;
   sendId: string;
   campaign?: { id: string; subject: string; preheader: string | null; content: Block[]; utmCampaign: string | null } | null;
+  /** The shop it is sent as: its links, name and colours. */
+  shop?: ShopScope | null;
 }
 
 function decodeAttr(s: string): string {
@@ -77,6 +81,10 @@ export function clearRenderCache(): void {
 }
 
 export async function renderTemplate(input: RenderInput): Promise<RenderedEmail> {
+  return withShop(input.shop ?? currentShop(), () => renderInShop(input));
+}
+
+async function renderInShop(input: RenderInput): Promise<RenderedEmail> {
   const def = getTemplate(input.templateKey);
   const cls = input.cls ?? def.class;
   const campaign = input.campaign ?? null;
@@ -96,7 +104,8 @@ export async function renderTemplate(input: RenderInput): Promise<RenderedEmail>
   const subject = fillSubject(input.data.subject ?? (campaign?.subject || def.subject(input.data)), input.firstName ?? null);
   const preheader = input.data.preheader ?? campaign?.preheader ?? def.preheader?.(input.data) ?? null;
 
-  const key = JSON.stringify([input.templateKey, cls, input.kind, blocks, preheader, campaign?.id ?? null, campaign?.utmCampaign ?? null, input.contact.isTrade, input.data.items ?? null]);
+  const shop = currentShop();
+  const key = JSON.stringify([shop ?? null, input.templateKey, cls, input.kind, blocks, preheader, campaign?.id ?? null, campaign?.utmCampaign ?? null, input.contact.isTrade, input.data.items ?? null]);
   const now = Date.now();
   let hit = cache.get(key);
   if (!hit || now - hit.at > CACHE_MS) {
@@ -164,7 +173,14 @@ export async function renderSend(send: EmailSend, contact: Contact): Promise<Ren
     firstName: await firstNameFor(contact),
     sendId: send.id,
     campaign: await campaignFor(send.campaignId),
+    shop: await shopFor(send.brandId),
   });
+}
+
+/** The shop a send goes out as: its own, else the default shop. */
+export async function shopFor(brandId: string | null | undefined): Promise<ShopScope | null> {
+  const brand = (await getBrand(brandId)) ?? (await shopAtStorefrontUrl());
+  return brand ? shopScopeOf(brand) : null;
 }
 
 let registered = false;
@@ -197,7 +213,7 @@ export interface SamplePreview extends RenderedEmail {
 /** A campaign as three real contacts would see it: one with interests, one
  *  trade, one new. Falls back to a made-up contact when a kind is missing. */
 export async function renderForSamples(
-  campaign: { id: string; templateKey: string; class: EmailClass; kind: string; subject: string; preheader: string | null; content: Block[]; utmCampaign: string | null },
+  campaign: { id: string; templateKey: string; class: EmailClass; kind: string; subject: string; preheader: string | null; content: Block[]; utmCampaign: string | null; brandId?: string | null },
   n = 3,
   blocksFor?: (contact: Contact) => Promise<Block[] | null>,
 ): Promise<SamplePreview[]> {
@@ -210,6 +226,7 @@ export async function renderForSamples(
     ['new', await pick(sql`interests = '{}'::jsonb and created_at > now() - interval '30 days'`)],
   ];
   const out: SamplePreview[] = [];
+  const shop = await shopFor(campaign.brandId);
   for (const [label, found] of chosen.slice(0, n)) {
     const contact =
       found ??
@@ -224,6 +241,7 @@ export async function renderForSamples(
       firstName: found ? await firstNameFor(found) : null,
       sendId: 'preview',
       campaign,
+      shop,
     });
     out.push({ ...r, label, contactId: contact.id });
   }

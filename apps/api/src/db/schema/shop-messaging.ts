@@ -206,3 +206,24 @@ export const contactLists = pgTable(
     nameUnq: uniqueIndex('contact_lists_name_unq').on(t.name),
   }),
 );
+
+/** Saved audiences (spec 5.5): a named rule tree, re-evaluated whenever a
+ *  campaign or automation uses it. */
+export const messageAudiences = pgTable(
+  'message_audiences',
+  {
+    id: pk(),
+    companyId: companyId(),
+    name: varchar('name', { length: 120 }).notNull(),
+    description: text('description'),
+    tree: jsonb('tree').$type<Record<string, unknown>>().notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    nameUnq: uniqueIndex('message_audiences_name_unq').on(t.name),
+  }),
+);
+
+export type MessageAudience = typeof messageAudiences.$inferSelect;

@@ -58,12 +58,14 @@ import { Route as AuthedIntegrationsBulkRouteImport } from './routes/_authed/int
 import { Route as AuthedCustomersNewRouteImport } from './routes/_authed/customers/new'
 import { Route as AuthedCustomersIdRouteImport } from './routes/_authed/customers/$id'
 import { Route as AuthedMessagingTemplatesIndexRouteImport } from './routes/_authed/messaging/templates/index'
+import { Route as AuthedMessagingShopsIndexRouteImport } from './routes/_authed/messaging/shops/index'
 import { Route as AuthedMessagingSettingsIndexRouteImport } from './routes/_authed/messaging/settings/index'
 import { Route as AuthedMessagingImportsIndexRouteImport } from './routes/_authed/messaging/imports/index'
 import { Route as AuthedMessagingDeliverabilityIndexRouteImport } from './routes/_authed/messaging/deliverability/index'
 import { Route as AuthedMessagingContactsIndexRouteImport } from './routes/_authed/messaging/contacts/index'
 import { Route as AuthedMessagingCampaignsIndexRouteImport } from './routes/_authed/messaging/campaigns/index'
 import { Route as AuthedMessagingAutomationsIndexRouteImport } from './routes/_authed/messaging/automations/index'
+import { Route as AuthedMessagingAudiencesIndexRouteImport } from './routes/_authed/messaging/audiences/index'
 import { Route as AuthedXExtPageRouteImport } from './routes/_authed/x/$ext.$page'
 import { Route as AuthedMessagingContactsIdRouteImport } from './routes/_authed/messaging/contacts/$id'
 import { Route as AuthedMessagingCampaignsIdRouteImport } from './routes/_authed/messaging/campaigns/$id'
@@ -320,6 +322,12 @@ const AuthedMessagingTemplatesIndexRoute =
     path: '/templates/',
     getParentRoute: () => AuthedMessagingRouteRoute,
   } as any)
+const AuthedMessagingShopsIndexRoute =
+  AuthedMessagingShopsIndexRouteImport.update({
+    id: '/shops/',
+    path: '/shops/',
+    getParentRoute: () => AuthedMessagingRouteRoute,
+  } as any)
 const AuthedMessagingSettingsIndexRoute =
   AuthedMessagingSettingsIndexRouteImport.update({
     id: '/settings/',
@@ -354,6 +362,12 @@ const AuthedMessagingAutomationsIndexRoute =
   AuthedMessagingAutomationsIndexRouteImport.update({
     id: '/automations/',
     path: '/automations/',
+    getParentRoute: () => AuthedMessagingRouteRoute,
+  } as any)
+const AuthedMessagingAudiencesIndexRoute =
+  AuthedMessagingAudiencesIndexRouteImport.update({
+    id: '/audiences/',
+    path: '/audiences/',
     getParentRoute: () => AuthedMessagingRouteRoute,
   } as any)
 const AuthedXExtPageRoute = AuthedXExtPageRouteImport.update({
@@ -425,12 +439,14 @@ export interface FileRoutesByFullPath {
   '/messaging/campaigns/$id': typeof AuthedMessagingCampaignsIdRoute
   '/messaging/contacts/$id': typeof AuthedMessagingContactsIdRoute
   '/x/$ext/$page': typeof AuthedXExtPageRoute
+  '/messaging/audiences/': typeof AuthedMessagingAudiencesIndexRoute
   '/messaging/automations/': typeof AuthedMessagingAutomationsIndexRoute
   '/messaging/campaigns/': typeof AuthedMessagingCampaignsIndexRoute
   '/messaging/contacts/': typeof AuthedMessagingContactsIndexRoute
   '/messaging/deliverability/': typeof AuthedMessagingDeliverabilityIndexRoute
   '/messaging/imports/': typeof AuthedMessagingImportsIndexRoute
   '/messaging/settings/': typeof AuthedMessagingSettingsIndexRoute
+  '/messaging/shops/': typeof AuthedMessagingShopsIndexRoute
   '/messaging/templates/': typeof AuthedMessagingTemplatesIndexRoute
 }
 export interface FileRoutesByTo {
@@ -483,12 +499,14 @@ export interface FileRoutesByTo {
   '/messaging/campaigns/$id': typeof AuthedMessagingCampaignsIdRoute
   '/messaging/contacts/$id': typeof AuthedMessagingContactsIdRoute
   '/x/$ext/$page': typeof AuthedXExtPageRoute
+  '/messaging/audiences': typeof AuthedMessagingAudiencesIndexRoute
   '/messaging/automations': typeof AuthedMessagingAutomationsIndexRoute
   '/messaging/campaigns': typeof AuthedMessagingCampaignsIndexRoute
   '/messaging/contacts': typeof AuthedMessagingContactsIndexRoute
   '/messaging/deliverability': typeof AuthedMessagingDeliverabilityIndexRoute
   '/messaging/imports': typeof AuthedMessagingImportsIndexRoute
   '/messaging/settings': typeof AuthedMessagingSettingsIndexRoute
+  '/messaging/shops': typeof AuthedMessagingShopsIndexRoute
   '/messaging/templates': typeof AuthedMessagingTemplatesIndexRoute
 }
 export interface FileRoutesById {
@@ -544,12 +562,14 @@ export interface FileRoutesById {
   '/_authed/messaging/campaigns/$id': typeof AuthedMessagingCampaignsIdRoute
   '/_authed/messaging/contacts/$id': typeof AuthedMessagingContactsIdRoute
   '/_authed/x/$ext/$page': typeof AuthedXExtPageRoute
+  '/_authed/messaging/audiences/': typeof AuthedMessagingAudiencesIndexRoute
   '/_authed/messaging/automations/': typeof AuthedMessagingAutomationsIndexRoute
   '/_authed/messaging/campaigns/': typeof AuthedMessagingCampaignsIndexRoute
   '/_authed/messaging/contacts/': typeof AuthedMessagingContactsIndexRoute
   '/_authed/messaging/deliverability/': typeof AuthedMessagingDeliverabilityIndexRoute
   '/_authed/messaging/imports/': typeof AuthedMessagingImportsIndexRoute
   '/_authed/messaging/settings/': typeof AuthedMessagingSettingsIndexRoute
+  '/_authed/messaging/shops/': typeof AuthedMessagingShopsIndexRoute
   '/_authed/messaging/templates/': typeof AuthedMessagingTemplatesIndexRoute
 }
 export interface FileRouteTypes {
@@ -605,12 +625,14 @@ export interface FileRouteTypes {
     | '/messaging/campaigns/$id'
     | '/messaging/contacts/$id'
     | '/x/$ext/$page'
+    | '/messaging/audiences/'
     | '/messaging/automations/'
     | '/messaging/campaigns/'
     | '/messaging/contacts/'
     | '/messaging/deliverability/'
     | '/messaging/imports/'
     | '/messaging/settings/'
+    | '/messaging/shops/'
     | '/messaging/templates/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -663,12 +685,14 @@ export interface FileRouteTypes {
     | '/messaging/campaigns/$id'
     | '/messaging/contacts/$id'
     | '/x/$ext/$page'
+    | '/messaging/audiences'
     | '/messaging/automations'
     | '/messaging/campaigns'
     | '/messaging/contacts'
     | '/messaging/deliverability'
     | '/messaging/imports'
     | '/messaging/settings'
+    | '/messaging/shops'
     | '/messaging/templates'
   id:
     | '__root__'
@@ -723,12 +747,14 @@ export interface FileRouteTypes {
     | '/_authed/messaging/campaigns/$id'
     | '/_authed/messaging/contacts/$id'
     | '/_authed/x/$ext/$page'
+    | '/_authed/messaging/audiences/'
     | '/_authed/messaging/automations/'
     | '/_authed/messaging/campaigns/'
     | '/_authed/messaging/contacts/'
     | '/_authed/messaging/deliverability/'
     | '/_authed/messaging/imports/'
     | '/_authed/messaging/settings/'
+    | '/_authed/messaging/shops/'
     | '/_authed/messaging/templates/'
   fileRoutesById: FileRoutesById
 }
@@ -1082,6 +1108,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedMessagingTemplatesIndexRouteImport
       parentRoute: typeof AuthedMessagingRouteRoute
     }
+    '/_authed/messaging/shops/': {
+      id: '/_authed/messaging/shops/'
+      path: '/shops'
+      fullPath: '/messaging/shops/'
+      preLoaderRoute: typeof AuthedMessagingShopsIndexRouteImport
+      parentRoute: typeof AuthedMessagingRouteRoute
+    }
     '/_authed/messaging/settings/': {
       id: '/_authed/messaging/settings/'
       path: '/settings'
@@ -1124,6 +1157,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedMessagingAutomationsIndexRouteImport
       parentRoute: typeof AuthedMessagingRouteRoute
     }
+    '/_authed/messaging/audiences/': {
+      id: '/_authed/messaging/audiences/'
+      path: '/audiences'
+      fullPath: '/messaging/audiences/'
+      preLoaderRoute: typeof AuthedMessagingAudiencesIndexRouteImport
+      parentRoute: typeof AuthedMessagingRouteRoute
+    }
     '/_authed/x/$ext/$page': {
       id: '/_authed/x/$ext/$page'
       path: '/x/$ext/$page'
@@ -1152,12 +1192,14 @@ interface AuthedMessagingRouteRouteChildren {
   AuthedMessagingIndexRoute: typeof AuthedMessagingIndexRoute
   AuthedMessagingCampaignsIdRoute: typeof AuthedMessagingCampaignsIdRoute
   AuthedMessagingContactsIdRoute: typeof AuthedMessagingContactsIdRoute
+  AuthedMessagingAudiencesIndexRoute: typeof AuthedMessagingAudiencesIndexRoute
   AuthedMessagingAutomationsIndexRoute: typeof AuthedMessagingAutomationsIndexRoute
   AuthedMessagingCampaignsIndexRoute: typeof AuthedMessagingCampaignsIndexRoute
   AuthedMessagingContactsIndexRoute: typeof AuthedMessagingContactsIndexRoute
   AuthedMessagingDeliverabilityIndexRoute: typeof AuthedMessagingDeliverabilityIndexRoute
   AuthedMessagingImportsIndexRoute: typeof AuthedMessagingImportsIndexRoute
   AuthedMessagingSettingsIndexRoute: typeof AuthedMessagingSettingsIndexRoute
+  AuthedMessagingShopsIndexRoute: typeof AuthedMessagingShopsIndexRoute
   AuthedMessagingTemplatesIndexRoute: typeof AuthedMessagingTemplatesIndexRoute
 }
 
@@ -1165,6 +1207,7 @@ const AuthedMessagingRouteRouteChildren: AuthedMessagingRouteRouteChildren = {
   AuthedMessagingIndexRoute: AuthedMessagingIndexRoute,
   AuthedMessagingCampaignsIdRoute: AuthedMessagingCampaignsIdRoute,
   AuthedMessagingContactsIdRoute: AuthedMessagingContactsIdRoute,
+  AuthedMessagingAudiencesIndexRoute: AuthedMessagingAudiencesIndexRoute,
   AuthedMessagingAutomationsIndexRoute: AuthedMessagingAutomationsIndexRoute,
   AuthedMessagingCampaignsIndexRoute: AuthedMessagingCampaignsIndexRoute,
   AuthedMessagingContactsIndexRoute: AuthedMessagingContactsIndexRoute,
@@ -1172,6 +1215,7 @@ const AuthedMessagingRouteRouteChildren: AuthedMessagingRouteRouteChildren = {
     AuthedMessagingDeliverabilityIndexRoute,
   AuthedMessagingImportsIndexRoute: AuthedMessagingImportsIndexRoute,
   AuthedMessagingSettingsIndexRoute: AuthedMessagingSettingsIndexRoute,
+  AuthedMessagingShopsIndexRoute: AuthedMessagingShopsIndexRoute,
   AuthedMessagingTemplatesIndexRoute: AuthedMessagingTemplatesIndexRoute,
 }
 

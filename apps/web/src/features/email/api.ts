@@ -67,6 +67,7 @@ export interface Campaign {
   createdAt: string;
   variantOf: string | null;
   abWinner: string | null;
+  brandId: string | null;
 }
 
 export interface CampaignReport {

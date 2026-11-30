@@ -7,7 +7,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { getDb } from '../../config/database.js';
 import { channels, messageBrands, type MessageBrand } from '../../db/schema/index.js';
 import { getSingletonCompanyId } from '../../shared/auth/company.js';
-import { storefrontBaseUrl } from '../email/lib/config.js';
+import { envStorefrontBaseUrl } from '../email/lib/config.js';
 import type { Executor } from '../email/lib/db.js';
 
 export type Brand = MessageBrand & { channelSlug: string };
@@ -52,8 +52,16 @@ export async function brandBySlug(slug: string, ex?: Executor): Promise<Brand | 
  *  with no shops set up, where the email system falls back to its settings. */
 export async function defaultBrand(ex?: Executor): Promise<Brand | undefined> {
   const brands = (await listBrands(ex)).filter((b) => b.isActive);
-  const base = storefrontBaseUrl();
+  const base = envStorefrontBaseUrl();
   return brands.find((b) => b.baseUrl.replace(/\/+$/, '') === base) ?? brands[0];
+}
+
+/** The active shop at STOREFRONT_BASE_URL, if there is one. Mail that names
+ *  no shop (order mail, automations) takes its look only from this shop, so
+ *  its links never move to another web address. */
+export async function shopAtStorefrontUrl(ex?: Executor): Promise<Brand | undefined> {
+  const base = envStorefrontBaseUrl();
+  return (await listBrands(ex)).find((b) => b.isActive && b.baseUrl.replace(/\/+$/, '') === base);
 }
 
 export interface BrandInput {

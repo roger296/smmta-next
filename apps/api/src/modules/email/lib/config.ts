@@ -3,6 +3,7 @@
  * the admin banner and the tests all agree on what mode the system is in.
  */
 import { getEnv } from '../../../config/env.js';
+import { currentShop } from './shop-scope.js';
 
 export type SendMode = 'sandbox' | 'allowlist' | 'live';
 
@@ -47,6 +48,13 @@ export function tokenSecret(): string {
   return env.EMAIL_TOKEN_SECRET || env.UNSUBSCRIBE_SECRET;
 }
 
+/** The shop's web address: the shop being mailed (lib/shop-scope.ts), else
+ *  STOREFRONT_BASE_URL. */
 export function storefrontBaseUrl(): string {
+  return currentShop()?.baseUrl ?? envStorefrontBaseUrl();
+}
+
+/** STOREFRONT_BASE_URL, whatever shop is in scope. */
+export function envStorefrontBaseUrl(): string {
   return getEnv().STOREFRONT_BASE_URL.replace(/\/+$/, '');
 }

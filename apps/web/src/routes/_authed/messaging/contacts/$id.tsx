@@ -3,8 +3,66 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { fmtDate, post, STATUS_LABEL, useContact, useEmailMutation, type MarketingStatus } from '@/features/email/api';
+import { fmtDate, post, put, STATUS_LABEL, useContact, useEmailMutation, type MarketingStatus } from '@/features/email/api';
 import { DeliverabilityBadge, StatusBadge, selectClass, errorText } from '@/features/email/ui';
+import { CONSENT_LABEL, useContactChannels, useShops, type Channel } from '@/features/messaging/api';
+
+function ChannelsCard({ id }: { id: string }) {
+  const { data, error } = useContactChannels(id);
+  const { data: shops } = useShops();
+  const optOut = useEmailMutation((v: { brandId: string; channel: Channel; optedOut: boolean }) => put(`/messaging/contacts/${id}/opt-outs`, v));
+  if (error) return <p className="text-sm text-red-600">{errorText(error)}</p>;
+  if (!data) return null;
+  const isOut = (brandId: string, channel: Channel) => data.optOuts.some((o) => o.brandId === brandId && o.channel === channel);
+  const channels = (['email', 'sms', 'whatsapp'] as Channel[]).filter((ch) => ch === 'email' || data.addresses.some((a) => a.channel === ch));
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">Shops and channels</CardTitle></CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        <div className="grid gap-1 md:grid-cols-3">
+          {(['email', 'sms', 'whatsapp'] as Channel[]).map((ch) => (
+            <p key={ch}>
+              <strong>{ch === 'sms' ? 'SMS' : ch === 'whatsapp' ? 'WhatsApp' : 'Email'}:</strong> {CONSENT_LABEL[data.consent[ch]]}
+              {data.addresses.filter((a) => a.channel === ch).map((a) => <span key={a.address} className="block text-xs text-[var(--color-muted-foreground)]">{a.address} · {a.source}</span>)}
+            </p>
+          ))}
+        </div>
+        <table className="w-full">
+          <thead><tr className="text-left"><th>Shop</th><th>Connection</th>{channels.map((ch) => <th key={ch}>{ch === 'sms' ? 'SMS' : ch === 'whatsapp' ? 'WhatsApp' : 'Email'}</th>)}</tr></thead>
+          <tbody>
+            {(shops?.shops ?? []).map((s) => {
+              const link = data.shops.find((l) => l.brandId === s.id);
+              return (
+                <tr key={s.id} className="border-t border-[var(--color-border)]">
+                  <td className="py-1">{s.displayName}</td>
+                  <td>{link ? (link.isCustomer ? `${link.orderCount} order(s)${link.lastOrderAt ? `, last ${fmtDate(link.lastOrderAt)}` : ''}` : `via ${link.via.replace('_', ' ')}`) : '—'}</td>
+                  {channels.map((ch) => (
+                    <td key={ch}>
+                      <label className="flex items-center gap-1">
+                        <input
+                          type="checkbox"
+                          aria-label={`${s.displayName} ${ch}`}
+                          checked={!isOut(s.id, ch)}
+                          disabled={optOut.isPending}
+                          onChange={(e) => {
+                            if (e.target.checked && !confirm('Opt back in only when the person asked. Continue?')) return;
+                            optOut.mutate({ brandId: s.id, channel: ch, optedOut: !e.target.checked });
+                          }}
+                        />
+                        {isOut(s.id, ch) ? 'opted out' : 'on'}
+                      </label>
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {optOut.error && <p className="text-red-600">{errorText(optOut.error)}</p>}
+      </CardContent>
+    </Card>
+  );
+}
 
 export const Route = createFileRoute('/_authed/messaging/contacts/$id')({ component: ContactPage });
 
@@ -76,6 +134,7 @@ function ContactPage() {
           </CardContent>
         </Card>
       </div>
+      <ChannelsCard id={id} />
       <Card>
         <CardHeader><CardTitle className="text-base">Timeline</CardTitle></CardHeader>
         <CardContent>

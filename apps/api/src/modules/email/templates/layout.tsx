@@ -5,9 +5,10 @@
  * preferences links. Inline styles only, 600 px wide, no web fonts.
  */
 import * as React from 'react';
-import { Body, Container, Head, Hr, Html, Link, Preview, Section, Text } from '@react-email/components';
+import { Body, Container, Head, Hr, Html, Img, Link, Preview, Section, Text } from '@react-email/components';
 import type { EmailClass } from '../../../db/schema/index.js';
 import { COMPANY } from './company.js';
+import { currentShop } from '../lib/shop-scope.js';
 
 export const C = {
   paper: '#ECECE8',
@@ -18,6 +19,11 @@ export const C = {
   accent: '#3B5266',
   white: '#FFFFFF',
 } as const;
+
+/** The link colour: the shop's accent when a shop is in scope. */
+export function accent(): string {
+  return currentShop()?.accent ?? C.accent;
+}
 
 export const FONT = 'Arial, Helvetica, sans-serif';
 
@@ -36,6 +42,8 @@ export interface LayoutProps {
 }
 
 export function Layout({ preheader, cls, why, unsubscribeUrl, preferencesUrl, storeUrl, children }: LayoutProps) {
+  const shop = currentShop();
+  const name = shop?.displayName ?? COMPANY.tradingName;
   return (
     <Html lang="en-GB">
       <Head>
@@ -46,22 +54,27 @@ export function Layout({ preheader, cls, why, unsubscribeUrl, preferencesUrl, st
         <Container style={{ width: '100%', maxWidth: '600px', backgroundColor: C.white, border: `1px solid ${C.border}` }}>
           <Section style={{ padding: '20px 32px', borderBottom: `1px solid ${C.border}` }}>
             <Link href={storeUrl} style={{ color: C.ink, fontSize: '20px', fontWeight: 700, textDecoration: 'none', fontFamily: FONT }}>
-              {COMPANY.tradingName}
+              {shop?.logoUrl ? (
+                <Img src={shop.logoUrl} alt={name} height="36" style={{ display: 'block', height: '36px', width: 'auto', border: 0 }} />
+              ) : (
+                name
+              )}
             </Link>
           </Section>
           <Section style={{ padding: '28px 32px' }}>{children}</Section>
           <Hr style={{ borderColor: C.border, margin: 0 }} />
           <Section style={{ padding: '20px 32px', backgroundColor: C.bone }}>
             <Text style={small}>{why}</Text>
+            {shop?.footerNote ? <Text style={small}>{shop.footerNote}</Text> : null}
             {cls === 'marketing' && unsubscribeUrl ? (
               <Text style={small}>
-                <Link href={unsubscribeUrl} style={{ color: C.accent }}>
+                <Link href={unsubscribeUrl} style={{ color: accent() }}>
                   Unsubscribe
                 </Link>
                 {preferencesUrl ? (
                   <>
                     {' · '}
-                    <Link href={preferencesUrl} style={{ color: C.accent }}>
+                    <Link href={preferencesUrl} style={{ color: accent() }}>
                       Email preferences
                     </Link>
                   </>

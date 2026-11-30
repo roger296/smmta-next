@@ -22,6 +22,8 @@ import { getEmailSettings } from '../services/settings.service.js';
 import { clientIp, IpRateLimiter } from '../lib/ip-rate-limit.js';
 import { effectiveScore, MATERIAL_KEYS } from '../lib/interests.js';
 import { storefrontBaseUrl } from '../lib/config.js';
+import { brandBySlug, listBrands, type Brand } from '../../messaging/brands.service.js';
+import { MessagingConsentService } from '../../messaging/consent.service.js';
 import {
   invalidLinkPage,
   layout,
@@ -30,17 +32,30 @@ import {
   unsubscribedPage,
 } from './pages.js';
 
+const consent = new MessagingConsentService();
+
 export const publicPageLimiter = new IpRateLimiter(30, 60_000);
 const contacts = new ContactsService();
 
-function html(reply: FastifyReply, title: string, body: string, status = 200) {
+/** The shop a page is for: the last path segment of a shop's link. */
+async function shopOf(request: FastifyRequest): Promise<Brand | undefined> {
+  const slug = (request.params as { shop?: string }).shop;
+  if (!slug) return undefined;
+  const brand = await brandBySlug(slug);
+  return brand?.isActive ? brand : undefined;
+}
+
+async function html(request: FastifyRequest, reply: FastifyReply, title: string, body: string, status = 200) {
+  const shop = await shopOf(request);
   return reply
     .status(status)
     .header('content-type', 'text/html; charset=utf-8')
     .header('x-robots-tag', 'noindex, nofollow')
     .header('cache-control', 'no-store')
     .header('referrer-policy', 'no-referrer')
-    .send(layout(title, body, storefrontBaseUrl()));
+    .send(
+      layout(title, body, shop?.baseUrl.replace(/\/+$/, '') ?? storefrontBaseUrl(), shop ? { name: shop.displayName, accent: shop.theme?.accent } : null),
+    );
 }
 
 function form(request: FastifyRequest): URLSearchParams {
@@ -68,7 +83,9 @@ function who(request: FastifyRequest) {
 function paths(request: FastifyRequest, token: string) {
   const base = request.url.startsWith('/api/') ? '/api/email' : '/email';
   const t = encodeURIComponent(token);
-  return { unsubscribe: `${base}/u/${t}`, preferences: `${base}/preferences/${t}` };
+  const slug = (request.params as { shop?: string }).shop;
+  const tail = slug ? `/${encodeURIComponent(slug)}` : '';
+  return { unsubscribe: `${base}/u/${t}${tail}`, preferences: `${base}/preferences/${t}${tail}` };
 }
 
 async function unsubscribe(contact: Contact, source: 'one_click' | 'link', request: FastifyRequest) {
@@ -93,11 +110,13 @@ export async function emailPublicRoutes(app: FastifyInstance) {
     }
   });
 
-  app.get('/email/u/:token', async (request, reply) => {
+  const showUnsubscribe = async (request: FastifyRequest, reply: FastifyReply) => {
     const { token } = request.params as { token: string };
     const contact = await contacts.getByToken(token);
+    const shop = await shopOf(request);
     const p = paths(request, token);
     return html(
+      request,
       reply,
       'Unsubscribe',
       unsubscribeConfirmPage({
@@ -105,41 +124,63 @@ export async function emailPublicRoutes(app: FastifyInstance) {
         status: contact?.marketingStatus ?? null,
         action: p.unsubscribe,
         preferencesHref: contact ? p.preferences : null,
+        shop: shop && contact ? { name: shop.displayName, optedOut: await consent.isOptedOut(contact.id, shop.id, 'email') } : null,
       }),
     );
-  });
+  };
+  app.get('/email/u/:token', showUnsubscribe);
+  app.get('/email/u/:token/:shop', showUnsubscribe);
 
-  app.post('/email/u/:token', async (request, reply) => {
+  const doUnsubscribe = async (request: FastifyRequest, reply: FastifyReply) => {
     const { token } = request.params as { token: string };
     const body = form(request);
     const contact = await contacts.getByToken(token);
+    const shop = await shopOf(request);
     const oneClick = body.get('List-Unsubscribe') === 'One-Click';
 
     if (oneClick || body.get('confirm') !== '1') {
       // RFC 8058 one-click (and anything else that is not the confirm form):
-      // act, answer 200 with no body, whether or not the token is known.
-      if (contact) await unsubscribe(contact, 'one_click', request);
+      // act, answer 200 with no body, whether or not the token is known. A
+      // shop's link stops that shop's email (the list the person is on);
+      // a link with no shop stops all marketing, as before.
+      if (contact && shop) await consent.setOptOut(contact.id, shop.id, 'email', true, 'one_click');
+      else if (contact) await unsubscribe(contact, 'one_click', request);
       else request.log.info({ route: 'email-one-click' }, 'one-click unsubscribe for an unknown token');
       return reply.status(200).send('');
     }
 
-    if (contact) await unsubscribe(contact, 'link', request);
+    const justShop = Boolean(shop) && body.get('scope') === 'shop';
+    if (contact && justShop) await consent.setOptOut(contact.id, shop!.id, 'email', true, 'unsubscribe_page');
+    else if (contact) await unsubscribe(contact, 'link', request);
     else request.log.info({ route: 'email-unsubscribe' }, 'unsubscribe confirm for an unknown token');
-    return html(reply, 'Unsubscribed', unsubscribedPage(contact ? paths(request, token).preferences : null));
-  });
+    return html(
+      request,
+      reply,
+      'Unsubscribed',
+      unsubscribedPage(contact ? paths(request, token).preferences : null, justShop ? shop!.displayName : null),
+    );
+  };
+  app.post('/email/u/:token', doUnsubscribe);
+  app.post('/email/u/:token/:shop', doUnsubscribe);
 
   const showPreferences = async (request: FastifyRequest, reply: FastifyReply, saved = false) => {
     const { token } = request.params as { token: string };
     const contact = await contacts.getByToken(token);
-    if (!contact) return html(reply, 'Email preferences', invalidLinkPage(), 404);
+    if (!contact) return html(request, reply, 'Email preferences', invalidLinkPage(), 404);
     const settings = await getEmailSettings();
     const now = new Date();
+    const optedOut = new Set((await consent.listOptOuts(contact.id)).filter((o) => o.channel === 'email').map((o) => o.brandId));
+    const shops = (await listBrands())
+      .filter((b) => b.isActive)
+      .map((b) => ({ slug: b.channelSlug, name: b.displayName, on: !optedOut.has(b.id) }));
     const threshold = settings.interest_decay.interested_threshold;
     const interests = MATERIAL_KEYS.filter((k) => effectiveScore(contact.interests[k], now) >= threshold);
     return html(
+      request,
       reply,
       'Email preferences',
       preferencesPage({
+        shops,
         email: contact.email,
         status: contact.marketingStatus,
         interests,
@@ -152,11 +193,12 @@ export async function emailPublicRoutes(app: FastifyInstance) {
   };
 
   app.get('/email/preferences/:token', (request, reply) => showPreferences(request, reply));
+  app.get('/email/preferences/:token/:shop', (request, reply) => showPreferences(request, reply));
 
-  app.post('/email/preferences/:token', async (request, reply) => {
+  const savePreferences = async (request: FastifyRequest, reply: FastifyReply) => {
     const { token } = request.params as { token: string };
     const contact = await contacts.getByToken(token);
-    if (!contact) return html(reply, 'Email preferences', invalidLinkPage(), 404);
+    if (!contact) return html(request, reply, 'Email preferences', invalidLinkPage(), 404);
     if (contact.marketingStatus === 'never') return showPreferences(request, reply);
 
     const body = form(request);
@@ -197,6 +239,17 @@ export async function emailPublicRoutes(app: FastifyInstance) {
       .set({ digestEnabled: digest, newProductAlertsEnabled: newProducts, interests, updatedAt: now })
       .where(eq(emailContacts.id, contact.id));
 
+    // Shops: an unticked shop is an opt-out of its email. Only when the form
+    // showed the shops, so an older form never opts anyone out.
+    if (body.get('shops_shown') === '1') {
+      const on = new Set(body.getAll('shop'));
+      for (const b of (await listBrands()).filter((x) => x.isActive)) {
+        await consent.setOptOut(contact.id, b.id, 'email', !on.has(b.channelSlug), 'preferences_page');
+      }
+    }
+
     return showPreferences(request, reply, true);
-  });
+  };
+  app.post('/email/preferences/:token', savePreferences);
+  app.post('/email/preferences/:token/:shop', savePreferences);
 }

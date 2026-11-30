@@ -32,7 +32,7 @@ import type { Block } from '../templates/blocks.js';
 import { buildAudience, segmentSchema } from './audience.service.js';
 import type { Contact } from './contacts.service.js';
 import { getEmailSettings } from './settings.service.js';
-import { defaultBrand } from '../../messaging/brands.service.js';
+import { defaultBrand, getBrand } from '../../messaging/brands.service.js';
 
 export type Campaign = typeof emailCampaigns.$inferSelect;
 
@@ -148,11 +148,20 @@ export class CampaignsService {
         overrideGap: input.overrideGap ?? false,
         createdBy: actor,
         utmCampaign: input.utmCampaign ?? null,
-        brandId: input.brandId ?? (await defaultBrand())?.id ?? null,
+        brandId: input.brandId ? await this.checkBrand(input.brandId) : ((await defaultBrand())?.id ?? null),
         channel: 'email',
       })
       .returning();
     return c!;
+  }
+
+  /** A shop a campaign may be sent as: it exists and is active. */
+  private async checkBrand(brandId: string | null): Promise<string | null> {
+    if (brandId === null) return (await defaultBrand())?.id ?? null;
+    const brand = await getBrand(brandId);
+    if (!brand) throw new CampaignError('no shop with that id', 'invalid');
+    if (!brand.isActive) throw new CampaignError(`${brand.displayName} is switched off`, 'invalid');
+    return brand.id;
   }
 
   /** Edit a campaign that has not started sending. A scheduled or
@@ -166,6 +175,9 @@ export class CampaignsService {
       const seg = segmentSchema.safeParse(patch.segment);
       if (!seg.success) throw new CampaignError(`invalid segment: ${seg.error.message}`, 'invalid');
     }
+    const brandId = patch.brandId === undefined ? undefined : await this.checkBrand(patch.brandId);
+    // An A/B variant goes out as the same shop.
+    if (brandId !== undefined) await this.db.update(emailCampaigns).set({ brandId }).where(eq(emailCampaigns.variantOf, id));
     const [u] = await this.db
       .update(emailCampaigns)
       .set({
@@ -179,6 +191,7 @@ export class CampaignsService {
         ...(patch.sendWindowMinutes !== undefined ? { sendWindowMinutes: patch.sendWindowMinutes } : {}),
         ...(patch.overrideGap !== undefined ? { overrideGap: patch.overrideGap } : {}),
         ...(patch.utmCampaign !== undefined ? { utmCampaign: patch.utmCampaign } : {}),
+        ...(brandId !== undefined ? { brandId } : {}),
         status: 'draft',
         approvedBy: null,
         approvedAt: null,
@@ -190,7 +203,7 @@ export class CampaignsService {
   }
 
   async audienceCount(c: Campaign, now = new Date()): Promise<number> {
-    return (await buildAudience(c.segment, { class: c.class, kind: c.kind, now, overrideGap: c.overrideGap })).length;
+    return (await buildAudience(c.segment, { class: c.class, kind: c.kind, now, overrideGap: c.overrideGap, brandId: c.brandId })).length;
   }
 
   /**
@@ -284,7 +297,7 @@ export class CampaignsService {
     const c = await this.get(id);
     if (!opts.contacts && c.status !== 'scheduled') throw new CampaignError(`only a scheduled campaign is expanded (this one is ${c.status})`, 'bad_state');
     const settings = await getEmailSettings();
-    const audience = opts.contacts ?? (await buildAudience(c.segment, { class: c.class, kind: c.kind, now, overrideGap: c.overrideGap, settings }));
+    const audience = opts.contacts ?? (await buildAudience(c.segment, { class: c.class, kind: c.kind, now, overrideGap: c.overrideGap, settings, brandId: c.brandId }));
     const builder = builders.get(c.kind);
     const content = builder ? await builder(c, audience, now) : null;
 

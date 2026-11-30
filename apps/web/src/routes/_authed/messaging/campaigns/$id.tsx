@@ -17,19 +17,13 @@ import {
   type Campaign,
 } from '@/features/email/api';
 import { CampaignBadge, Field, selectClass, errorText } from '@/features/email/ui';
+import { useShops, type AudiencePreview } from '@/features/messaging/api';
+import { AudienceBuilder } from '@/features/messaging/audience-builder';
 import { useQuery } from '@tanstack/react-query';
 
 export const Route = createFileRoute('/_authed/messaging/campaigns/$id')({ component: CampaignPage });
 
-interface Seg {
-  status?: string;
-  interests_any?: string[];
-  lists_any?: string[];
-  is_trade?: boolean;
-  last_order_within_days?: number;
-  last_order_older_than_days?: number;
-  engaged_within_days?: number;
-}
+type Seg = Record<string, unknown>;
 
 const BLOCK_TEMPLATES: Record<string, Block> = {
   Text: { type: 'Text', props: { body: '' } },
@@ -89,6 +83,7 @@ function CampaignPage() {
   const { id } = Route.useParams();
   const { data, error } = useCampaign(id);
   const { data: overview } = useOverview();
+  const { data: shops } = useShops();
   const [form, setForm] = useState<Partial<Campaign> & { subjectB?: string; abOn?: boolean }>({});
   const [seg, setSeg] = useState<Seg>({});
   const [showPreview, setShowPreview] = useState(false);
@@ -103,8 +98,10 @@ function CampaignPage() {
 
   const debouncedSeg = useDebounce(seg, 400);
   const count = useQuery({
-    queryKey: ['email', 'segment-count', debouncedSeg, data?.campaign.class, data?.campaign.kind],
-    queryFn: () => post<{ count: number }>('/email/segments/preview', { segment: debouncedSeg, class: data!.campaign.class, kind: data!.campaign.kind }),
+    queryKey: ['email', 'segment-count', debouncedSeg, data?.campaign.class, data?.campaign.kind, form.brandId],
+    queryFn: () =>
+      post<AudiencePreview>('/email/segments/preview', { segment: debouncedSeg, class: data!.campaign.class, kind: data!.campaign.kind, brandId: form.brandId ?? null }),
+    retry: false,
     enabled: Boolean(data),
   });
   const preview = useCampaignPreview(id, showPreview);
@@ -115,6 +112,7 @@ function CampaignPage() {
       subject: form.subject,
       preheader: form.preheader ?? null,
       segment: seg,
+      brandId: form.brandId ?? null,
       content: form.content,
       scheduledAt: form.scheduledAt ? new Date(form.scheduledAt).toISOString() : null,
       sendWindowMinutes: Number(form.sendWindowMinutes ?? 0),
@@ -168,46 +166,20 @@ function CampaignPage() {
         <Card>
           <CardHeader><CardTitle className="text-base">Audience and schedule</CardTitle></CardHeader>
           <CardContent className="space-y-3">
-            <Field label="Consent">
-              <select aria-label="Segment status" className={selectClass} value={seg.status ?? ''} disabled={!editable} onChange={(e) => setSeg({ ...seg, status: e.target.value || undefined })}>
-                <option value="">Anyone the gate allows</option>
-                <option value="all">Accepts all</option>
-                <option value="transactional_only">Transactional only</option>
+            <Field label="Sent as" hint="The shop's name, address, colours and links. People who opted out of this shop are left out.">
+              <select aria-label="Shop" className={selectClass} value={form.brandId ?? ''} disabled={!editable} onChange={(e) => setForm({ ...form, brandId: e.target.value || null })}>
+                {shops?.shops.filter((s) => s.isActive || s.id === form.brandId).map((s) => <option key={s.id} value={s.id}>{s.displayName}{s.isDefault ? ' (main shop)' : ''}</option>)}
               </select>
             </Field>
-            <Field label="Interested in any of">
-              <div className="flex flex-wrap gap-2">
-                {overview?.materials.map((m) => (
-                  <label key={m.key} className="flex items-center gap-1 text-sm">
-                    <input type="checkbox" disabled={!editable} checked={(seg.interests_any ?? []).includes(m.key)} onChange={(e) => { const cur = seg.interests_any ?? []; const next = e.target.checked ? [...cur, m.key] : cur.filter((k) => k !== m.key); setSeg({ ...seg, interests_any: next.length ? next : undefined }); }} /> {m.name}
-                  </label>
-                ))}
-              </div>
-            </Field>
-            {(overview?.lists?.length ?? 0) > 0 && (
-              <Field label="On any of these lists">
-                <div className="flex flex-wrap gap-2">
-                  {overview!.lists.map((l) => (
-                    <label key={l.name} className="flex items-center gap-1 text-sm">
-                      <input type="checkbox" disabled={!editable} checked={(seg.lists_any ?? []).includes(l.name)} onChange={(e) => { const cur = seg.lists_any ?? []; const next = e.target.checked ? [...cur, l.name] : cur.filter((k) => k !== l.name); setSeg({ ...seg, lists_any: next.length ? next : undefined }); }} /> {l.name} <span className="text-[var(--color-muted-foreground)]">({l.contacts})</span>
-                    </label>
-                  ))}
-                </div>
-              </Field>
+            <AudienceBuilder value={seg} onChange={setSeg} disabled={!editable} />
+            <p data-testid="segment-count" className="text-sm">{count.isFetching ? 'Counting…' : count.data ? `${count.data.count} contacts after consent, deliverability, the marketing gap and the shop's opt-outs.` : ''}</p>
+            {count.data && !count.isFetching && (
+              <p className="text-xs text-[var(--color-muted-foreground)]">
+                {count.data.description}. {count.data.matched} match the rules
+                {Object.keys(count.data.excluded).length ? `; left out: ${Object.entries(count.data.excluded).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(', ')}` : ''}.
+              </p>
             )}
-            <Field label="Trade">
-              <select aria-label="Segment trade" className={selectClass} value={seg.is_trade === undefined ? '' : String(seg.is_trade)} disabled={!editable} onChange={(e) => setSeg({ ...seg, is_trade: e.target.value === '' ? undefined : e.target.value === 'true' })}>
-                <option value="">Trade and retail</option><option value="true">Trade only</option><option value="false">Retail only</option>
-              </select>
-            </Field>
-            <div className="grid grid-cols-3 gap-2">
-              {(['last_order_within_days', 'last_order_older_than_days', 'engaged_within_days'] as const).map((k) => (
-                <Field key={k} label={k.replace(/_/g, ' ')}>
-                  <Input type="number" min={1} disabled={!editable} value={seg[k] ?? ''} onChange={(e) => setSeg({ ...seg, [k]: e.target.value ? Number(e.target.value) : undefined })} />
-                </Field>
-              ))}
-            </div>
-            <p data-testid="segment-count" className="text-sm">{count.isFetching ? 'Counting…' : count.data ? `${count.data.count} contacts after consent, deliverability and the marketing gap.` : ''}</p>
+            {count.error && <p className="text-sm text-red-600">{errorText(count.error)}</p>}
             <div className="grid grid-cols-2 gap-2">
               <Field label="Send at"><Input type="datetime-local" disabled={!editable} value={toLocalInput(form.scheduledAt ?? null)} onChange={(e) => setForm({ ...form, scheduledAt: e.target.value ? new Date(e.target.value).toISOString() : null })} /></Field>
               <Field label="Spread over (minutes)"><Input type="number" min={0} max={1440} disabled={!editable} value={form.sendWindowMinutes ?? 0} onChange={(e) => setForm({ ...form, sendWindowMinutes: Number(e.target.value) })} /></Field>
