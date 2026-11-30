@@ -41,7 +41,8 @@ export interface BackInStockEntry {
 }
 
 export type Block =
-  | { type: 'Hero'; props: { heading: string; body?: string; imageUrl?: string; imageAlt?: string; ctaLabel?: string; ctaUrl?: string } }
+  /** headingUrl: the heading becomes a link and opens the email, above the image (which links there too). */
+  | { type: 'Hero'; props: { heading: string; headingUrl?: string; body?: string; imageUrl?: string; imageAlt?: string; ctaLabel?: string; ctaUrl?: string } }
   | { type: 'Text'; props: { body: string } }
   | { type: 'FeaturedText'; props: { heading?: string; markdown: string } }
   | { type: 'ProductGrid'; props: { title?: string; products: ProductCard[]; cta?: 'view' | 'add' } }
@@ -86,12 +87,20 @@ function gbp(v?: string | null): string | null {
 }
 
 function Hero({ p, ctx }: { p: Extract<Block, { type: 'Hero' }>['props']; ctx: BlockContext }) {
+  const href = p.headingUrl ? trackLink(p.headingUrl, ctx) : null;
+  const heading = (
+    <Heading as="h1" style={{ ...h2, fontSize: href ? '26px' : '22px' }}>
+      {href ? <Link href={href} style={{ color: C.ink, textDecoration: 'none' }}>{p.heading}</Link> : p.heading}
+    </Heading>
+  );
+  const img = p.imageUrl ? (
+    <Img src={p.imageUrl} alt={p.imageAlt ?? p.heading} width="536" style={{ display: 'block', maxWidth: '100%', height: 'auto', margin: '0 0 16px', border: `1px solid ${C.border}` }} />
+  ) : null;
   return (
     <Section style={{ margin: '0 0 20px' }}>
-      {p.imageUrl ? (
-        <Img src={p.imageUrl} alt={p.imageAlt ?? p.heading} width="536" style={{ display: 'block', maxWidth: '100%', height: 'auto', margin: '0 0 16px', border: `1px solid ${C.border}` }} />
-      ) : null}
-      <Heading as="h1" style={{ ...h2, fontSize: '22px' }}>{p.heading}</Heading>
+      {href ? heading : null}
+      {img && href ? <Link href={href}>{img}</Link> : img}
+      {href ? null : heading}
       {p.body ? <Text style={text}>{p.body}</Text> : null}
       {p.ctaUrl ? (
         <Button href={trackLink(p.ctaUrl, ctx)} style={button()}>
