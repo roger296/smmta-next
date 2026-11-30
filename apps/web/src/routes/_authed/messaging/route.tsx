@@ -12,6 +12,8 @@ export const Route = createFileRoute('/_authed/messaging')({ component: Messagin
 const TABS = [
   { to: '/messaging/campaigns', label: 'Campaigns' },
   { to: '/messaging/contacts', label: 'Contacts' },
+  { to: '/messaging/audiences', label: 'Audiences' },
+  { to: '/messaging/shops', label: 'Shops and lists' },
   { to: '/messaging/imports', label: 'Imports' },
   { to: '/messaging/automations', label: 'Automations' },
   { to: '/messaging/templates', label: 'Templates' },

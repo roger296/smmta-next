@@ -44,6 +44,7 @@ export class AbService {
         content: a.content as never,
         sendWindowMinutes: a.sendWindowMinutes,
         utmCampaign: a.utmCampaign,
+        brandId: a.brandId,
       },
       actor,
     );
@@ -61,7 +62,7 @@ export class AbService {
     const b = await this.variantOf(a);
     if (!b) throw new CampaignError('no variant', 'invalid');
     const settings = await getEmailSettings();
-    const audience = await buildAudience(a.segment, { class: a.class, kind: a.kind, now, overrideGap: a.overrideGap, settings });
+    const audience = await buildAudience(a.segment, { class: a.class, kind: a.kind, now, overrideGap: a.overrideGap, settings, brandId: a.brandId });
     if (audience.length < settings.ab_test.min_audience) {
       await this.campaigns.expand(a.id, now);
       await getDb().update(emailCampaigns).set({ status: 'cancelled', updatedAt: now }).where(eq(emailCampaigns.id, b.id));
@@ -126,7 +127,7 @@ export class AbService {
         .where(and(eq(emailCampaigns.id, a.id), isNull(emailCampaigns.abDecidedAt)))
         .returning({ id: emailCampaigns.id });
       if (claimed.length === 0) continue;
-      const audience = await buildAudience(a.segment, { class: a.class, kind: a.kind, now, overrideGap: a.overrideGap, settings });
+      const audience = await buildAudience(a.segment, { class: a.class, kind: a.kind, now, overrideGap: a.overrideGap, settings, brandId: a.brandId });
       await this.campaigns.expand(a.id, now, { contacts: audience, variant: winner });
       if (winner === 'B') {
         await getDb()

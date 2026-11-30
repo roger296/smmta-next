@@ -21,10 +21,13 @@ import {
   customerDeliveryAddresses,
   customerOrders,
   customers,
+  emailCarts,
   emailContacts,
   emailSends,
   messageBrands,
+  newsletterSubscribers,
   productChannels,
+  stockNotifications,
 } from '../../db/schema/index.js';
 import { getSingletonCompanyId } from '../../shared/auth/company.js';
 import { canSend } from '../email/lib/gate.js';
@@ -70,6 +73,11 @@ afterAll(async () => {
   if (made.keys.length) await db.delete(apiKeys).where(inArray(apiKeys.id, made.keys));
   if (made.channels.length) {
     await db.update(customerOrders).set({ salesChannelId: null }).where(inArray(customerOrders.salesChannelId, made.channels));
+    // The backfill test places every unplaced sign-up, request and basket —
+    // other test files' rows too — on its fallback shop.
+    await db.update(newsletterSubscribers).set({ salesChannelId: null }).where(inArray(newsletterSubscribers.salesChannelId, made.channels));
+    await db.update(stockNotifications).set({ salesChannelId: null }).where(inArray(stockNotifications.salesChannelId, made.channels));
+    await db.update(emailCarts).set({ salesChannelId: null }).where(inArray(emailCarts.salesChannelId, made.channels));
     await db.delete(productChannels).where(inArray(productChannels.channelId, made.channels));
   }
   if (made.deliveryAddresses.length) {

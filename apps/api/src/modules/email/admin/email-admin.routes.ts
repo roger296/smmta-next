@@ -28,6 +28,8 @@ import { renderForSamples, renderTemplate } from '../templates/render.js';
 import { TEMPLATES } from '../templates/registry.js';
 import { SAMPLE_DATA } from '../templates/fixtures.js';
 import '../services/ab.service.js';
+import { defaultBrand } from '../../messaging/brands.service.js';
+import { AudienceRuleError } from '../../messaging/audience-rules.js';
 
 const actorOf = (r: FastifyRequest) => getAuthUser(r).userId ?? getAuthUser(r).email ?? 'admin';
 const ok = <T>(data: T) => ({ success: true as const, data });
@@ -40,6 +42,7 @@ async function handled(reply: FastifyReply, fn: () => Promise<unknown>) {
     if (err instanceof CampaignError) return reply.status(err.code === 'not_found' ? 404 : err.code === 'forbidden' ? 403 : 409).send({ success: false, error: err.message });
     if (err instanceof ConsentTransitionError) return reply.status(err.code === 'not_found' ? 404 : 409).send({ success: false, error: err.message, code: err.code });
     if (err instanceof ImportRefusedError) return reply.status(409).send({ success: false, error: err.message, code: err.code, details: err.report });
+    if (err instanceof AudienceRuleError) return reply.status(400).send({ success: false, error: err.message });
     if (err instanceof SettingsValidationError) return reply.status(400).send({ success: false, error: err.message });
     if (err instanceof Error && /not on the test allowlist|unknown automation|unknown interest key|week must be/.test(err.message)) {
       return reply.status(400).send({ success: false, error: err.message });
@@ -61,6 +64,8 @@ const campaignBody = z.object({
   scheduledAt: z.string().datetime().nullable().optional(),
   sendWindowMinutes: z.number().int().min(0).max(1440).default(0),
   subjectB: z.string().optional(),
+  /** The shop it goes out as; the default shop when left out. */
+  brandId: z.string().uuid().nullable().optional(),
 });
 
 export async function emailAdminRoutes(app: FastifyInstance) {
@@ -198,8 +203,15 @@ export async function emailAdminRoutes(app: FastifyInstance) {
   // ---- Segments ----
   app.post('/email/segments/preview', (req, reply) =>
     handled(reply, async () => {
-      const b = z.object({ segment: segmentSchema.default({}), class: z.enum(['marketing', 'service', 'requested_service']).default('marketing'), kind: z.string().default('manual') }).parse(req.body);
-      return previewSegment(b.segment, { class: b.class, kind: b.kind });
+      const b = z
+        .object({
+          segment: segmentSchema.default({}),
+          class: z.enum(['marketing', 'service', 'requested_service']).default('marketing'),
+          kind: z.string().default('manual'),
+          brandId: z.string().uuid().nullable().optional(),
+        })
+        .parse(req.body);
+      return previewSegment(b.segment, { class: b.class, kind: b.kind, brandId: b.brandId ?? (await defaultBrand())?.id ?? null });
     }),
   );
 
@@ -274,7 +286,7 @@ export async function emailAdminRoutes(app: FastifyInstance) {
       const digest = new DigestService();
       const per =
         c.kind === 'weekly_digest' ? async (contact: Contact) => (await digest.buildFor([contact], new Date())).get(contact.id)?.blocks ?? null : undefined;
-      return renderForSamples({ id: c.id, templateKey: c.templateKey, class: c.class, kind: c.kind, subject: c.subject, preheader: c.preheader, content: c.content as Block[], utmCampaign: c.utmCampaign }, 3, per);
+      return renderForSamples({ id: c.id, templateKey: c.templateKey, class: c.class, kind: c.kind, subject: c.subject, preheader: c.preheader, content: c.content as Block[], utmCampaign: c.utmCampaign, brandId: c.brandId }, 3, per);
     }),
   );
 

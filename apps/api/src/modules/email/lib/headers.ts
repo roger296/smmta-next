@@ -6,13 +6,21 @@
  */
 import { getEnv } from '../../../config/env.js';
 import { storefrontBaseUrl } from './config.js';
+import { currentShop } from './shop-scope.js';
+
+/** The shop the mail is from, as the last path segment, so the page can
+ *  offer "stop emails from this shop" (docs/messaging/SPEC.md 5.4). */
+function shopSuffix(): string {
+  const slug = currentShop()?.slug;
+  return slug ? `/${encodeURIComponent(slug)}` : '';
+}
 
 export function unsubscribeUrl(token: string): string {
-  return `${storefrontBaseUrl()}/email/u/${encodeURIComponent(token)}`;
+  return `${storefrontBaseUrl()}/email/u/${encodeURIComponent(token)}${shopSuffix()}`;
 }
 
 export function preferencesUrl(token: string): string {
-  return `${storefrontBaseUrl()}/email/preferences/${encodeURIComponent(token)}`;
+  return `${storefrontBaseUrl()}/email/preferences/${encodeURIComponent(token)}${shopSuffix()}`;
 }
 
 export function marketingHeaders(contact: { unsubscribeToken: string }): Record<string, string> {

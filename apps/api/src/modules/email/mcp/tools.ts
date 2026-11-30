@@ -29,6 +29,10 @@ import { TEMPLATE_KEYS } from '../templates/registry.js';
 import { BLOCK_TYPES, type Block } from '../templates/blocks.js';
 import { DigestService } from '../services/digest.service.js';
 import type { Contact } from '../services/contacts.service.js';
+import { AudiencesService } from '../../messaging/audiences.service.js';
+import { listCounts } from '../../messaging/backfill.service.js';
+import { defaultBrand, listBrands } from '../../messaging/brands.service.js';
+import { MessagingConsentService } from '../../messaging/consent.service.js';
 
 export interface ToolContext {
   /** `claude`, or `mcp:<key prefix>` for a key allowed to approve. */
@@ -51,7 +55,8 @@ const campaignShape = {
   name: z.string().min(1).describe('Internal name'),
   kind: z.enum(['manual', 'weekly_digest', 'new_product', 'automation']).default('manual'),
   class: z.enum(['marketing', 'service', 'requested_service']).default('marketing'),
-  segment: segmentSchema.default({}).describe('Who: {status, interests_any, interests_all, is_trade, last_order_within_days, last_order_older_than_days, engaged_within_days, source, lists_any, exclude_campaign_ids, contact_ids}'),
+  segment: segmentSchema.default({}).describe('Who. Either the flat form {status, interests_any, interests_all, is_trade, last_order_within_days, last_order_older_than_days, engaged_within_days, source, lists_any, exclude_campaign_ids, contact_ids} or a rule tree: groups all / any / none of rules customer_of, connected_to, on_list, bought, interested_in, last_order, engaged, consent, has_address, received_campaign, trade, source, status, contact_ids, audience. E.g. {"all": [{"customer_of": "filament-store"}], "none": [{"customer_of": "clothes-shop"}]}'),
+  shop: z.string().optional().describe('The shop it goes out as (slug, name or id; see email_list_shops). Its name, address, colours and links. Default: the main shop.'),
   subject: z.string().default(''),
   preheader: z.string().optional(),
   template_key: z.enum(TEMPLATE_KEYS as [string, ...string[]]).default('manual'),
@@ -139,8 +144,13 @@ export const EMAIL_TOOLS: EmailTool[] = [
   {
     name: 'email_preview_segment',
     description: 'How many contacts a segment reaches after the gate (consent, deliverability, marketing gap, pause), with 10 masked samples. Read only.',
-    input: { segment: segmentSchema.default({}), class: z.enum(['marketing', 'service', 'requested_service']).default('marketing'), kind: z.string().default('manual') },
-    handler: (a) => previewSegment(a.segment, { class: a.class, kind: a.kind }),
+    input: {
+      segment: segmentSchema.default({}).describe('Who. Either the flat form {status, interests_any, interests_all, is_trade, last_order_within_days, last_order_older_than_days, engaged_within_days, source, lists_any, exclude_campaign_ids, contact_ids} or a rule tree: groups all / any / none of rules customer_of, connected_to, on_list, bought, interested_in, last_order, engaged, consent, has_address, received_campaign, trade, source, status, contact_ids, audience. E.g. {"all": [{"customer_of": "filament-store"}], "none": [{"customer_of": "clothes-shop"}]}'),
+      class: z.enum(['marketing', 'service', 'requested_service']).default('marketing'),
+      kind: z.string().default('manual'),
+      shop: z.string().optional().describe('The shop it would go out as: its opt-outs are left out. Default: the main shop.'),
+    },
+    handler: async (a) => previewSegment(a.segment, { class: a.class, kind: a.kind, brandId: (await shopRef(a.shop))?.id ?? null }),
   },
   {
     name: 'email_create_campaign',
@@ -159,6 +169,7 @@ export const EMAIL_TOOLS: EmailTool[] = [
           content: a.content as Block[],
           scheduledAt: a.scheduled_at ? new Date(a.scheduled_at) : null,
           sendWindowMinutes: a.send_window_minutes,
+          brandId: (await shopRef(a.shop))?.id ?? null,
         },
         ctx.actor,
       );
@@ -170,8 +181,9 @@ export const EMAIL_TOOLS: EmailTool[] = [
     name: 'email_update_campaign',
     description: 'Edit a draft, pending or scheduled campaign (it goes back to draft). Read the campaign first with email_get_campaign_report.',
     input: { id: z.string().uuid(), ...Object.fromEntries(Object.entries(campaignShape).map(([k, v]) => [k, (v as z.ZodTypeAny).optional()])) },
-    handler: (a) =>
+    handler: async (a) =>
       campaigns().update(a.id, {
+        ...(a.shop !== undefined ? { brandId: (await shopRef(a.shop))?.id ?? null } : {}),
         name: a.name,
         segment: a.segment,
         subject: a.subject,
@@ -193,7 +205,7 @@ export const EMAIL_TOOLS: EmailTool[] = [
         c.kind === 'weekly_digest'
           ? async (contact: Contact) => (await digest.buildFor([contact], new Date())).get(contact.id)?.blocks ?? null
           : undefined;
-      const previews = await renderForSamples({ id: c.id, templateKey: c.templateKey, class: c.class, kind: c.kind, subject: c.subject, preheader: c.preheader, content: c.content as Block[], utmCampaign: c.utmCampaign }, 3, per);
+      const previews = await renderForSamples({ id: c.id, templateKey: c.templateKey, class: c.class, kind: c.kind, subject: c.subject, preheader: c.preheader, content: c.content as Block[], utmCampaign: c.utmCampaign, brandId: c.brandId }, 3, per);
       return previews.map((p) => ({ label: p.label, subject: p.subject, text: p.text, ...(a.html ? { html: p.html } : {}) }));
     },
   },
@@ -310,4 +322,83 @@ export const EMAIL_TOOLS: EmailTool[] = [
     handler: (a, ctx) =>
       operator().writeWeeklyContent({ key: a.key, kind: a.kind, body: a.body, title: a.title, url: a.url, priceGbp: a.price_gbp, savingGbp: a.saving_gbp, week: a.week }, ctx.actor),
   },
+  {
+    name: 'email_list_shops',
+    description: 'The shops that send messages: slug, name, From name and address, web address, whether active, and which is the default. Also the lists with their usual shop and size. Read only.',
+    input: {},
+    handler: async () => {
+      const def = await defaultBrand();
+      const shops = (await listBrands()).map((b) => ({
+        slug: b.channelSlug,
+        id: b.id,
+        name: b.displayName,
+        from: `${b.fromName} <${b.fromEmail}>`,
+        baseUrl: b.baseUrl,
+        active: b.isActive,
+        isDefault: b.id === def?.id,
+      }));
+      return { shops, lists: await listCounts() };
+    },
+  },
+  {
+    name: 'email_list_audiences',
+    description: 'Saved audiences: name, description, the rules in words and the rule tree. Use one in a segment with {"audience": "<name>"}. Read only.',
+    input: {},
+    handler: async () => (await new AudiencesService().list()).map((a) => ({ id: a.id, name: a.name, description: a.description, summary: a.summary, tree: a.tree })),
+  },
+  {
+    name: 'email_save_audience',
+    description:
+      'Save a rule tree under a name (creates it, or replaces the rules of the audience with that name). The tree is checked first: unknown shops, lists of rules or an audience that includes itself are refused. Preview it with email_preview_segment.',
+    input: {
+      name: z.string().min(1).max(120),
+      description: z.string().max(1000).optional(),
+      tree: z.record(z.unknown()).describe('e.g. {"all": [{"customer_of": "filament-store"}], "none": [{"customer_of": "clothes-shop"}]}'),
+    },
+    handler: async (a, ctx) => {
+      const svc = new AudiencesService();
+      const existing = (await svc.list()).find((x) => x.name === a.name.trim());
+      return existing
+        ? svc.update(existing.id, { tree: a.tree, ...(a.description !== undefined ? { description: a.description } : {}) })
+        : svc.create({ name: a.name, description: a.description, tree: a.tree }, ctx.actor);
+    },
+  },
+  {
+    name: 'email_delete_audience',
+    description: 'Delete a saved audience by name or id. Refused while another saved audience uses it.',
+    input: { audience: z.string().min(1) },
+    handler: async (a) => {
+      const svc = new AudiencesService();
+      const found = (await svc.list()).find((x) => x.id === a.audience || x.name === a.audience);
+      if (!found) throw new Error(`no saved audience "${a.audience}"`);
+      await svc.remove(found.id);
+      return { deleted: found.name };
+    },
+  },
+  {
+    name: 'email_set_shop_opt_out',
+    description:
+      "Opt a contact out of one shop's messages on a channel (or back in, opted_out: false, only when the person asked). Their other shops are unaffected; order mail and requested alerts still go. Logged.",
+    input: {
+      contact_id: z.string().uuid(),
+      shop: z.string().min(1),
+      channel: z.enum(['email', 'sms', 'whatsapp']).default('email'),
+      opted_out: z.boolean().default(true),
+      reason: z.string().min(3),
+    },
+    handler: async (a) => {
+      const shop = await shopRef(a.shop);
+      if (!shop) throw new Error(`no shop "${a.shop}"`);
+      return new MessagingConsentService().setOptOut(a.contact_id, shop.id, a.channel, a.opted_out, 'mcp');
+    },
+  },
 ];
+
+/** A shop by slug, name or id; undefined when none is given. */
+async function shopRef(ref: string | undefined) {
+  if (!ref) return undefined;
+  const r = ref.trim().toLowerCase();
+  const shop = (await listBrands()).find((b) => b.channelSlug === r || b.id === r || b.displayName.toLowerCase() === r);
+  if (!shop) throw new Error(`no shop "${ref}" (see email_list_shops)`);
+  return shop;
+}

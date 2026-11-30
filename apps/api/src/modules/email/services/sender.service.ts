@@ -23,6 +23,8 @@ import { canSend, nextWindowOpening } from '../lib/gate.js';
 import { marketingHeaders } from '../lib/headers.js';
 import { takeTokens } from '../lib/rate-limit.js';
 import { buildPayload, SendGridError, SendGridTransport, type EmailTransport } from '../lib/sendgrid.js';
+import { senderIdentity } from '../lib/identity.js';
+import { withShop } from '../lib/shop-scope.js';
 import { renderSend } from '../templates/render.js';
 import { ContactsService } from './contacts.service.js';
 import { getEmailSettings } from './settings.service.js';
@@ -152,6 +154,7 @@ export async function processQueue(opts: ProcessOptions = {}): Promise<ProcessRe
       continue;
     }
 
+    const who = await senderIdentity(send.brandId, settings);
     let rendered;
     try {
       rendered = await renderSend(send, contact);
@@ -172,10 +175,10 @@ export async function processQueue(opts: ProcessOptions = {}): Promise<ProcessRe
         contactId: contact.id,
         class: send.class,
         kind: send.kind,
-        headers: send.class === 'marketing' ? marketingHeaders(contact) : undefined,
-        fromName: settings.from_name || env.EMAIL_FROM_NAME,
-        fromAddress: env.EMAIL_FROM_ADDRESS,
-        replyTo: settings.reply_to || env.EMAIL_REPLY_TO,
+        headers: send.class === 'marketing' ? withShop(who.shop, () => marketingHeaders(contact)) : undefined,
+        fromName: who.fromName,
+        fromAddress: who.fromAddress,
+        replyTo: who.replyTo,
       },
       mode,
     );

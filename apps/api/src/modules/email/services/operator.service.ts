@@ -25,6 +25,8 @@ import { buildPayload, SendGridTransport, type EmailTransport } from '../lib/sen
 import { marketingHeaders } from '../lib/headers.js';
 import { getEnv } from '../../../config/env.js';
 import { renderTemplate } from '../templates/render.js';
+import { senderIdentity } from '../lib/identity.js';
+import { withShop } from '../lib/shop-scope.js';
 import type { Block } from '../templates/blocks.js';
 import { policyFrom } from './audience.service.js';
 import { CampaignsService } from './campaigns.service.js';
@@ -206,7 +208,9 @@ export class OperatorService {
           notBefore: new Date('9999-01-01'), // never picked up by the sender
         })
         .returning();
+      const who = await senderIdentity(campaign.brandId, settings);
       const r = await renderTemplate({
+        shop: who.shop,
         templateKey: campaign.templateKey,
         cls: campaign.class,
         kind: campaign.kind,
@@ -226,10 +230,10 @@ export class OperatorService {
           contactId: contact.id,
           class: campaign.class,
           kind: 'test',
-          headers: campaign.class === 'marketing' ? marketingHeaders(contact) : undefined,
-          fromName: settings.from_name || env.EMAIL_FROM_NAME,
-          fromAddress: env.EMAIL_FROM_ADDRESS,
-          replyTo: settings.reply_to || env.EMAIL_REPLY_TO,
+          headers: campaign.class === 'marketing' ? withShop(who.shop, () => marketingHeaders(contact)) : undefined,
+          fromName: who.fromName,
+          fromAddress: who.fromAddress,
+          replyTo: who.replyTo,
         },
         mode,
       );

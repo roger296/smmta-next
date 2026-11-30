@@ -113,6 +113,19 @@ describe('calling every tool', () => {
     await expect(call('email_send_test', { id: paused.id, emails: ['stranger@example.com'] })).rejects.toThrow(/not on the test allowlist/);
     await expect(call('email_approve_campaign', { id: paused.id })).rejects.toThrow(/approval needs a person/);
 
+    // Shops and audiences (docs/messaging phase 2).
+    const shops = await call('email_list_shops');
+    expect(Array.isArray(shops.shops)).toBe(true);
+    const audienceName = `MCP audience ${Date.now()}`;
+    expect(await call('email_save_audience', { name: audienceName, tree: { all: [{ status: 'all' }] } })).toMatchObject({ name: audienceName });
+    expect((await call('email_list_audiences')).some((a: { name: string }) => a.name === audienceName)).toBe(true);
+    expect(await call('email_delete_audience', { audience: audienceName })).toEqual({ deleted: audienceName });
+    if (shops.shops.length) {
+      expect(await call('email_set_shop_opt_out', { contact_id: contact.id, shop: shops.shops[0].slug, reason: 'asked to stop', opted_out: false })).toHaveProperty('changed');
+    } else {
+      await expect(call('email_set_shop_opt_out', { contact_id: contact.id, shop: 'none', reason: 'asked to stop' })).rejects.toThrow(/no shop/);
+    }
+
     // Invalid arguments are refused by the schema.
     const bad = await c.callTool({ name: 'email_set_marketing_status', arguments: { contact_id: 'not-a-uuid', status: 'maybe' } });
     expect(bad.isError).toBe(true);

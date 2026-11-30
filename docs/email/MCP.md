@@ -37,8 +37,8 @@ Guard rails:
 | `email_set_marketing_status` | `contact_id, status, reason, confirm?` | Changes consent, logged |
 | `email_import_csv` | `list_type, csv? or file_path?, dry_run? (true), dry_run_id?, default_interests?, consent_source?, list_name?` | Imports a list |
 | `email_get_import` | `id?` | An import's report, or recent imports (read) |
-| `email_preview_segment` | `segment, class?, kind?` | Audience count after the gate + 10 samples (read) |
-| `email_create_campaign` | `name, kind?, class?, segment?, subject?, preheader?, template_key?, content?, scheduled_at?, send_window_minutes?, subject_b?` | Creates a draft (A/B with `subject_b`) |
+| `email_preview_segment` | `segment, class?, kind?, shop?` | Audience count after the gate + 10 samples (read) |
+| `email_create_campaign` | `name, kind?, class?, segment?, shop?, subject?, preheader?, template_key?, content?, scheduled_at?, send_window_minutes?, subject_b?` | Creates a draft (A/B with `subject_b`) |
 | `email_update_campaign` | `id` + any create field | Edits; back to draft |
 | `email_render_preview` | `id, html?` | Three previews: with interests, trade, new (read) |
 | `email_send_test` | `id, emails` | Test send to allowlisted addresses |
@@ -57,6 +57,55 @@ Guard rails:
 | `email_update_settings` | `settings` | Changes settings, logged |
 | `email_record_consent` | `email, status?, source, evidence` | Records consent gathered elsewhere |
 | `email_write_weekly_content` | `key, kind?, body, title?, url?, price_gbp?, saving_gbp?, week?` | The digest's featured paragraph or a deal |
+| `email_list_shops` | — | The shops (slug, name, From, web address, default) and lists with their usual shop (read) |
+| `email_list_audiences` | — | Saved audiences, their rules in words and as a tree (read) |
+| `email_save_audience` | `name, description?, tree` | Saves (or replaces) a named rule tree, checked first |
+| `email_delete_audience` | `audience` | Deletes a saved audience no other audience uses |
+| `email_set_shop_opt_out` | `contact_id, shop, channel?, opted_out?, reason` | Opts a contact out of (or back into) one shop |
+
+### Shops and audiences
+
+Every campaign goes out as a shop (`shop`: slug, name or id; the main shop
+when left out): its From name, its web address in every link and its
+colours. People who opted out of that shop are left out of the audience.
+
+A `segment` is either the flat form above or a **rule tree**: groups
+`all` (and), `any` (or) and `none` (not) of rules, nested as deep as
+needed. The rules:
+
+| Rule | Value |
+| --- | --- |
+| `customer_of` | a shop slug or slugs, or `{shop, min_orders?, min_spend?, ordered_within_days?, first_order_within_days?}` |
+| `connected_to` | a shop slug or slugs: any order, sign-up, back-in-stock request, basket or import |
+| `on_list` | a list name or names |
+| `bought` | `{product_ids?, group_ids?, category_ids?, material?, shop?, within_days?}` |
+| `interested_in` | an interest key or keys, e.g. `material:petg` |
+| `last_order` | `{within_days?, older_than_days?, shop?}` |
+| `engaged` | `{within_days, kind?: click \| open \| any}` |
+| `consent` | `{channel: email \| sms \| whatsapp, status}` |
+| `has_address` | `email`, `sms` or `whatsapp` |
+| `received_campaign` | a campaign id or ids |
+| `trade` | `true` / `false` |
+| `source` | consent source |
+| `status` | email marketing status |
+| `contact_ids` | contact ids |
+| `audience` | a saved audience's name or id |
+
+Filament customers who never bought from the clothes shop:
+
+```json
+{"all": [{"customer_of": "filament-store"}], "none": [{"customer_of": "clothes-shop"}]}
+```
+
+Customers of both shops who never used a third:
+
+```json
+{"all": [{"customer_of": "filament-store"}, {"customer_of": "clothes-shop"}], "none": [{"connected_to": "wine-shop"}]}
+```
+
+The gate still applies after the rules: consent, deliverability, the
+marketing gap and the shop's opt-outs. `email_preview_segment` shows both
+counts and why the difference was left out.
 
 ## Example calls
 

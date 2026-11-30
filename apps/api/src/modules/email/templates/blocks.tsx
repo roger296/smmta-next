@@ -6,7 +6,8 @@
  */
 import * as React from 'react';
 import { Button, Column, Heading, Img, Link, Markdown, Row, Section, Text } from '@react-email/components';
-import { C, FONT, small, text } from './layout.js';
+import { accent, C, FONT, small, text } from './layout.js';
+import { currentShop } from '../lib/shop-scope.js';
 import { cartLink, productUrl, storeUrl, trackLink, type LinkContext } from './links.js';
 
 export interface BlockContext extends LinkContext {
@@ -51,7 +52,7 @@ export const BLOCK_TYPES: BlockType[] = ['Hero', 'Text', 'FeaturedText', 'Produc
 export const OFFER_BLOCKS: BlockType[] = ['DealsList', 'Hero'];
 
 const h2: React.CSSProperties = { margin: '8px 0 14px', fontSize: '18px', lineHeight: '1.3', fontWeight: 700, color: C.ink, fontFamily: FONT };
-const button: React.CSSProperties = {
+const buttonBase: React.CSSProperties = {
   backgroundColor: C.ink,
   color: C.paper,
   padding: '13px 22px',
@@ -62,6 +63,12 @@ const button: React.CSSProperties = {
   textDecoration: 'none',
   fontFamily: FONT,
 };
+
+/** Buttons take the shop's button colour when it has one. */
+function button(): React.CSSProperties {
+  const bg = currentShop()?.button;
+  return bg ? { ...buttonBase, backgroundColor: bg, color: C.white } : buttonBase;
+}
 
 function gbp(v?: string | null): string | null {
   if (!v) return null;
@@ -78,7 +85,7 @@ function Hero({ p, ctx }: { p: Extract<Block, { type: 'Hero' }>['props']; ctx: B
       <Heading as="h1" style={{ ...h2, fontSize: '22px' }}>{p.heading}</Heading>
       {p.body ? <Text style={text}>{p.body}</Text> : null}
       {p.ctaUrl ? (
-        <Button href={trackLink(p.ctaUrl, ctx)} style={button}>
+        <Button href={trackLink(p.ctaUrl, ctx)} style={button()}>
           {p.ctaLabel ?? 'Shop now'}
         </Button>
       ) : null}
@@ -113,8 +120,8 @@ function ProductGrid({ p, ctx }: { p: Extract<Block, { type: 'ProductGrid' }>['p
                   </Link>
                 </Text>
                 {gbp(prod.priceGbp) ? <Text style={{ ...small, color: C.ink }}>{gbp(prod.priceGbp)} inc. VAT</Text> : null}
-                {trade ? <Text style={{ ...small, color: C.accent }}>{`Your trade price: ${trade}`}</Text> : null}
-                <Link href={href} style={{ ...small, color: C.accent, textDecoration: 'underline' }}>
+                {trade ? <Text style={{ ...small, color: accent() }}>{`Your trade price: ${trade}`}</Text> : null}
+                <Link href={href} style={{ ...small, color: accent(), textDecoration: 'underline' }}>
                   {p.cta === 'add' ? 'Add to basket' : 'View'}
                 </Link>
               </Column>
@@ -142,11 +149,11 @@ function BackInStockList({ p, ctx }: { p: Extract<Block, { type: 'BackInStockLis
               <strong>{name}</strong> is available again — limited stock, so don&apos;t hang about.
             </Text>
             {gbp(it.priceGbp) ? <Text style={{ ...text, margin: '0 0 10px' }}><strong>{gbp(it.priceGbp)}</strong> · inc. VAT</Text> : null}
-            <Button href={trackLink(cartLink(it.productId, 1), ctx)} style={button}>
+            <Button href={trackLink(cartLink(it.productId, 1), ctx)} style={button()}>
               Add to basket
             </Button>
             <Text style={{ ...small, margin: '8px 0 0' }}>
-              or <Link href={view} style={{ color: C.accent }}>view it in the shop</Link>
+              or <Link href={view} style={{ color: accent() }}>view it in the shop</Link>
             </Text>
           </Section>
         );
@@ -204,8 +211,8 @@ function CartContents({ p, ctx }: { p: Extract<Block, { type: 'CartContents' }>[
           </Column>
         </Row>
       ))}
-      {p.stockNote ? <Text style={{ ...text, color: C.accent }}>{p.stockNote}</Text> : null}
-      <Button href={trackLink(p.checkoutUrl ?? storeUrl('/cart'), ctx)} style={button}>
+      {p.stockNote ? <Text style={{ ...text, color: accent() }}>{p.stockNote}</Text> : null}
+      <Button href={trackLink(p.checkoutUrl ?? storeUrl('/cart'), ctx)} style={button()}>
         Back to your basket
       </Button>
     </Section>
@@ -222,7 +229,7 @@ export function renderBlock(block: Block, ctx: BlockContext, key: number): React
       return (
         <Section key={key} style={{ margin: '0 0 20px' }}>
           {block.props.heading ? <Heading as="h2" style={h2}>{block.props.heading}</Heading> : null}
-          <Markdown markdownContainerStyles={{ fontFamily: FONT, fontSize: '15px', lineHeight: '1.55', color: C.ink }} markdownCustomStyles={{ link: { color: C.accent }, p: { margin: '0 0 12px' } }}>
+          <Markdown markdownContainerStyles={{ fontFamily: FONT, fontSize: '15px', lineHeight: '1.55', color: C.ink }} markdownCustomStyles={{ link: { color: accent() }, p: { margin: '0 0 12px' } }}>
             {block.props.markdown}
           </Markdown>
         </Section>
