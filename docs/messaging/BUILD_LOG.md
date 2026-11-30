@@ -260,3 +260,101 @@ product a shop's email shows passes this test.
 
 **After deploying:** nothing to run. To give the Clothes Shop a digest,
 switch it on in **Messaging → Shops and lists**.
+
+## Phase 4 — SMS through Twilio (ships off)
+
+**Nothing is sent until a person sets `SMS_SEND_MODE`.** With it unset, the
+`sms-send` job logs once that it is idle and stops.
+
+**Schema (migration 0055):** `email_campaigns.body_text`, an SMS campaign's
+text.
+
+**Settings:** `sms`, in Messaging → Settings or `email_update_settings`:
+- `quiet_start` / `quiet_end` / `timezone`: 09:00–20:00 UK by default;
+- `no_marketing_sunday` (default: on);
+- `rate_per_minute` (30);
+- `approval_threshold` (0, so every SMS marketing campaign waits for a
+  person).
+
+**Env** (api and worker, in `docker-compose.coolify.yml` and `.env.example`):
+- `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`: secrets, kept in env only;
+- `TWILIO_WEBHOOK_URL`: the webhook address exactly as entered in Twilio. It
+  is part of the signature.
+
+Each storefront has `STORE_SMS_CONSENT_ENABLED` (for the Clothes Shop,
+`CLOTHES_STORE_SMS_CONSENT_ENABLED`).
+
+**Built:**
+- **Twilio client** (`messaging/twilio.ts`):
+  - the Messages API by fetch, with no SDK;
+  - takes a Messaging Service SID (`MG…`) or a number from the shop's **SMS
+    sender**;
+  - checks the `X-Twilio-Signature` HMAC.
+- **The SMS gate** (`messaging/sms-gate.ts`):
+  - consent by class: `none`, D5's "number from a delivery address", allows an
+    order text only;
+  - a working number and the shop's opt-out;
+  - for marketing, the marketing gap and pause shared with email, and no
+    marketing on Sundays;
+  - the quiet window, which delays a text and never drops it.
+- **The sender** (`messaging/sms-sender.service.ts`, job `sms-send` every
+  minute):
+  - works the `channel = 'sms'` rows of the shared queue;
+  - puts the shop's name in front of every text;
+  - ends marketing texts with "Reply STOP to opt out";
+  - in `sandbox`, sends nothing;
+  - in `allowlist`, sends only to `SMS_TEST_ALLOWLIST`, for every class;
+  - retries Twilio outages;
+  - marks STOP'd, invalid and landline numbers so.
+- **Webhook** `POST /api/webhooks/twilio` (and `/api/v1/…`), signature-checked:
+  - records delivery reports once each, as `email_events` with channel `sms`;
+  - on STOP, takes SMS marketing consent down to `transactional_only`, logged
+    as `sms_keyword`, and blocks the number;
+  - on START, unblocks the number but leaves consent as it is: marketing
+    needs a fresh opt-in.
+- **SMS campaigns** (`channel: 'sms'`, `bodyText`):
+  - the audience is people with SMS consent and a working number;
+  - in the admin: "New SMS campaign", a text editor with a live length and
+    part count, and the text as it will be sent;
+  - for Claude: `channel` and `sms_text` on the campaign tools, and
+    `channel` on the preview.
+  - A/B tests stay email-only.
+- **Consent capture:**
+  - `POST /storefront/messaging/consent` (storefront key) stores the number and
+    sets SMS consent to `all` with the box's wording as evidence. Email
+    consent is untouched.
+  - Both checkouts have an unticked **"Text me offers from CleverDeals shops
+    at the number above. Reply STOP to opt out at any time."** box. It shows
+    only when `STORE_SMS_CONSENT_ENABLED=true` and a phone number was
+    entered.
+
+**Not built, on purpose:**
+- `email_contacts.email` stays required (SPEC 4.3). Every way to give SMS
+  consent today is at checkout, which has an email. A phone-only sign-up form
+  would need that change first.
+- No order or dispatch texts: the spec puts them after go-live.
+
+**To go live with SMS (a person's steps):**
+1. In Twilio, create a Messaging Service per shop with a UK long number for
+   two-way STOP. Set its status callback, and its incoming-message webhook, to
+   `https://<api host>/api/webhooks/twilio`.
+2. Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_WEBHOOK_URL` on
+   the api and worker.
+3. Put the Messaging Service SID in each shop's **SMS sender** (Messaging →
+   Shops and lists).
+4. Set `SMS_SEND_MODE=allowlist` with your own number in `SMS_TEST_ALLOWLIST`.
+   Send a test campaign and reply STOP to check the loop.
+5. When it is right, set `STORE_SMS_CONSENT_ENABLED=true` on the storefronts,
+   then `SMS_SEND_MODE=live`.
+
+**Tests:**
+- `src/modules/messaging/sms.test.ts` (19) covers:
+  - length and wording;
+  - keywords and signatures;
+  - the gate table, quiet hours and Sundays;
+  - the sender in each mode, with deferrals and Twilio errors;
+  - the webhook: delivery, dead numbers, STOP and START;
+  - the storefront consent route;
+  - SMS campaigns: audience, approval and expansion.
+- Each storefront's `email-capture.test.ts` covers the SMS box.
+- The web app checks that its SMS length count matches the API's.

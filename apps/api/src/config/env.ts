@@ -197,6 +197,13 @@ const envSchema = z.object({
   SMS_TEST_ALLOWLIST: z.string().default(''),
   WHATSAPP_SEND_MODE: sendModeSchema,
   WHATSAPP_TEST_ALLOWLIST: z.string().default(''),
+  /** Twilio (docs/messaging/SPEC.md section 8). Secrets live here, never in the DB. */
+  TWILIO_ACCOUNT_SID: z.string().default(''),
+  TWILIO_AUTH_TOKEN: z.string().default(''),
+  /** The public address Twilio calls (/api/webhooks/twilio), exactly as set in
+   *  Twilio: it is part of the signature. Empty: built from the request. */
+  TWILIO_WEBHOOK_URL: z.string().default(''),
+  TWILIO_API_BASE_URL: z.string().default('https://api.twilio.com'),
   EMAIL_FROM_ADDRESS: z.string().default('sales@cleverdeals.net'),
   EMAIL_FROM_NAME: z.string().default('CleverDeals'),
   EMAIL_REPLY_TO: z.string().default('sales@cleverdeals.net'),

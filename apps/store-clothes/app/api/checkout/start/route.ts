@@ -46,6 +46,7 @@ const bodySchema = z.object({
   }),
   /** The "email me about…" tick box. Absent or false = transactional only. */
   marketingOptIn: z.boolean().optional(),
+  smsOptIn: z.boolean().optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -67,6 +68,8 @@ export async function POST(request: NextRequest) {
     cartId,
     email: parsed.data.customer.email,
     marketingOptIn: parsed.data.marketingOptIn,
+    smsOptIn: parsed.data.smsOptIn,
+    phone: parsed.data.customer.phone,
     ip: clientIp(request.headers),
     userAgent: request.headers.get('user-agent') ?? undefined,
   });

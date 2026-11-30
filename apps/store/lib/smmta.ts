@@ -567,6 +567,24 @@ export async function recordEmailConsent(
   throw new SmmtaApiError(`email consent failed (${status})`, status, rawBody);
 }
 
+export interface ChannelConsentInput {
+  email: string;
+  channel: 'sms' | 'whatsapp';
+  phone: string;
+  form: 'checkout' | 'signup_form';
+  /** The exact words the shopper saw next to the tick box. */
+  wording: string;
+  ip?: string;
+  userAgent?: string;
+}
+
+/** POST /storefront/messaging/consent — a ticked "Text me offers" box. */
+export async function recordChannelConsent(input: ChannelConsentInput, opts?: MutationOptions): Promise<{ ok: true }> {
+  const { status, rawBody } = await smmtaPost<{ ok: true }>('storefront/messaging/consent', input, opts);
+  if (status === 200 || status === 201) return { ok: true };
+  throw new SmmtaApiError(`messaging consent failed (${status})`, status, rawBody);
+}
+
 export interface EmailSubscribeInput {
   email: string;
   /** Interest keys, e.g. `material:pla`. Empty for no stated interests. */

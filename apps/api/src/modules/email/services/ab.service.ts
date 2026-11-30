@@ -27,6 +27,7 @@ export class AbService {
     const a = await this.campaigns.get(campaignId);
     if (a.status !== 'draft') throw new CampaignError('add a variant while the campaign is a draft', 'bad_state');
     if (a.variantOf) throw new CampaignError('a variant cannot have a variant', 'invalid');
+    if (a.channel !== 'email') throw new CampaignError('A/B tests are for email subjects', 'invalid');
     const [existing] = await getDb().select().from(emailCampaigns).where(eq(emailCampaigns.variantOf, a.id));
     if (existing) {
       const [u] = await getDb().update(emailCampaigns).set({ subject: subjectB, updatedAt: new Date() }).where(eq(emailCampaigns.id, existing.id)).returning();

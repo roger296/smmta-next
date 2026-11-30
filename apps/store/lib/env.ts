@@ -48,6 +48,10 @@ const envSchema = z.object({
   // CI sets it so a consent banner can never cover what the checkout tests click.
   STORE_ANALYTICS_DISABLED: z.string().default(''),
 
+  // The checkout's "Text me offers" box (docs/messaging phase 4) shows only
+  // when this is exactly 'true'. Off until SMS goes live.
+  STORE_SMS_CONSENT_ENABLED: z.string().default(''),
+
   // Public storefront origin — used for canonical URLs / OG images.
   STORE_BASE_URL: z.string().default('http://localhost:3000'),
 

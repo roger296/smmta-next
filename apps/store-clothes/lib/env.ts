@@ -45,6 +45,10 @@ const envSchema = z.object({
   // can never sit over an element the checkout tests click.
   STORE_ANALYTICS_DISABLED: z.string().default(''),
 
+  // The checkout's "Text me offers" box (docs/messaging phase 4) shows only
+  // when this is exactly 'true'. Off until SMS goes live.
+  STORE_SMS_CONSENT_ENABLED: z.string().default(''),
+
   // HMAC secret used to sign the cart_id cookie (Prompt 9). The default
   // here is unsafe in production but fine for tests; the deploy in
   // Prompt 14 sets a 64-byte random secret in /etc/smmta/store.env.

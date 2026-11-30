@@ -19,6 +19,7 @@ import {
 import { CampaignBadge, Field, selectClass, errorText } from '@/features/email/ui';
 import { useShops, type AudiencePreview } from '@/features/messaging/api';
 import { AudienceBuilder } from '@/features/messaging/audience-builder';
+import { composeSms, smsLength } from '@/features/messaging/sms';
 import { useQuery } from '@tanstack/react-query';
 
 export const Route = createFileRoute('/_authed/messaging/campaigns/$id')({ component: CampaignPage });
@@ -79,6 +80,23 @@ function BlockEditor({ block, onChange, onRemove }: { block: Block; onChange: (b
   );
 }
 
+function SmsEditor({ value, onChange, disabled, shopName, marketing }: { value: string; onChange: (v: string) => void; disabled: boolean; shopName: string; marketing: boolean }) {
+  const sent = composeSms(shopName, value || '…', marketing);
+  const len = smsLength(sent);
+  return (
+    <div className="space-y-2">
+      <Field label="Text" hint="The shop's name goes in front; marketing ends with “Reply STOP to opt out”. One message is 160 plain characters (70 with emoji or special characters).">
+        <Textarea aria-label="SMS text" value={value} disabled={disabled} maxLength={1000} onChange={(e) => onChange(e.target.value)} />
+      </Field>
+      <p data-testid="sms-length" className="text-xs">
+        As sent: <span className="italic">{sent}</span>
+        <br />
+        {len.units} characters · {len.segments} message{len.segments === 1 ? '' : 's'} ({len.encoding}){len.segments > 1 ? ' — each part is charged' : ''}
+      </p>
+    </div>
+  );
+}
+
 function CampaignPage() {
   const { id } = Route.useParams();
   const { data, error } = useCampaign(id);
@@ -98,9 +116,15 @@ function CampaignPage() {
 
   const debouncedSeg = useDebounce(seg, 400);
   const count = useQuery({
-    queryKey: ['email', 'segment-count', debouncedSeg, data?.campaign.class, data?.campaign.kind, form.brandId],
+    queryKey: ['email', 'segment-count', debouncedSeg, data?.campaign.class, data?.campaign.kind, form.brandId, data?.campaign.channel],
     queryFn: () =>
-      post<AudiencePreview>('/email/segments/preview', { segment: debouncedSeg, class: data!.campaign.class, kind: data!.campaign.kind, brandId: form.brandId ?? null }),
+      post<AudiencePreview>('/email/segments/preview', {
+        segment: debouncedSeg,
+        class: data!.campaign.class,
+        kind: data!.campaign.kind,
+        brandId: form.brandId ?? null,
+        channel: data!.campaign.channel === 'sms' ? 'sms' : 'email',
+      }),
     retry: false,
     enabled: Boolean(data),
   });
@@ -114,6 +138,7 @@ function CampaignPage() {
       segment: seg,
       brandId: form.brandId ?? null,
       content: form.content,
+      ...(data?.campaign.channel === 'sms' ? { bodyText: form.bodyText ?? '' } : {}),
       scheduledAt: form.scheduledAt ? new Date(form.scheduledAt).toISOString() : null,
       sendWindowMinutes: Number(form.sendWindowMinutes ?? 0),
       subjectB: form.abOn ? form.subjectB : '',
@@ -143,6 +168,16 @@ function CampaignPage() {
           <CardHeader><CardTitle className="text-base">Message</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             <Field label="Name"><Input value={form.name ?? ''} disabled={!editable} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+            {c.channel === 'sms' ? (
+              <SmsEditor
+                value={form.bodyText ?? ''}
+                disabled={!editable}
+                onChange={(v) => setForm({ ...form, bodyText: v })}
+                shopName={shops?.shops.find((s) => s.id === form.brandId)?.displayName ?? 'CleverDeals'}
+                marketing={c.class === 'marketing'}
+              />
+            ) : (
+              <>
             <Field label="Subject" hint="{{first_name|there}} puts in a first name, with a fallback."><Input aria-label="Subject" value={form.subject ?? ''} disabled={!editable} onChange={(e) => setForm({ ...form, subject: e.target.value })} /></Field>
             <Field label="Preheader"><Input value={form.preheader ?? ''} disabled={!editable} onChange={(e) => setForm({ ...form, preheader: e.target.value })} /></Field>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(form.abOn)} disabled={!editable} onChange={(e) => setForm({ ...form, abOn: e.target.checked })} /> A/B test a second subject (needs 200+ contacts)</label>
@@ -160,6 +195,8 @@ function CampaignPage() {
                 </div>
               )}
             </div>
+              </>
+            )}
           </CardContent>
         </Card>
 
@@ -172,7 +209,15 @@ function CampaignPage() {
               </select>
             </Field>
             <AudienceBuilder value={seg} onChange={setSeg} disabled={!editable} />
-            <p data-testid="segment-count" className="text-sm">{count.isFetching ? 'Counting…' : count.data ? `${count.data.count} contacts after consent, deliverability, the marketing gap and the shop's opt-outs.` : ''}</p>
+            <p data-testid="segment-count" className="text-sm">
+              {count.isFetching
+                ? 'Counting…'
+                : count.data
+                  ? c.channel === 'sms'
+                    ? `${count.data.count} people with SMS consent and a working number, after the marketing gap and the shop's opt-outs.`
+                    : `${count.data.count} contacts after consent, deliverability, the marketing gap and the shop's opt-outs.`
+                  : ''}
+            </p>
             {count.data && !count.isFetching && (
               <p className="text-xs text-[var(--color-muted-foreground)]">
                 {count.data.description}. {count.data.matched} match the rules
@@ -194,11 +239,16 @@ function CampaignPage() {
             </div>
             {(save.error || action.error) && <p className="text-sm text-red-600">{errorText(save.error ?? action.error)}</p>}
             {save.isSuccess && !save.error && <p className="text-sm">Saved.</p>}
-            <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-border)] pt-3">
+            {c.channel !== 'sms' && <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-border)] pt-3">
               <Input aria-label="Test address" placeholder="Test address (allowlist only)" value={testTo} onChange={(e) => setTestTo(e.target.value)} className="w-64" />
               <Button size="sm" variant="outline" disabled={!testTo} onClick={() => action.mutate({ path: 'test-send', body: { emails: [testTo] } })}>Send test</Button>
               <span className="text-xs text-[var(--color-muted-foreground)]">Mode: {overview?.sendMode}{overview?.sendMode === 'sandbox' ? ' — SendGrid delivers nothing' : ''}</span>
-            </div>
+            </div>}
+            {c.channel === 'sms' && (
+              <p className="border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-muted-foreground)]">
+                SMS marketing always waits for a person to approve it. To try it first, run SMS in allowlist mode (SMS_SEND_MODE=allowlist) with your own number in SMS_TEST_ALLOWLIST.
+              </p>
+            )}
           </CardContent>
         </Card>
       </div>

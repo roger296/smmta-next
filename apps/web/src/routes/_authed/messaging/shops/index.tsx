@@ -14,7 +14,7 @@ import { useChannelModes, useLists, useShopReport, useShops, type Shop } from '@
  */
 export const Route = createFileRoute('/_authed/messaging/shops/')({ component: ShopsPage });
 
-type ShopForm = Partial<Pick<Shop, 'displayName' | 'fromName' | 'fromEmail' | 'replyTo' | 'baseUrl' | 'logoUrl' | 'footerNote' | 'isActive' | 'digestEnabled' | 'digestKind'>> & { accent?: string; button?: string };
+type ShopForm = Partial<Pick<Shop, 'displayName' | 'fromName' | 'fromEmail' | 'replyTo' | 'baseUrl' | 'logoUrl' | 'footerNote' | 'isActive' | 'digestEnabled' | 'digestKind' | 'smsSender'>> & { accent?: string; button?: string };
 
 function ShopEditor({ shop }: { shop: Shop }) {
   const [f, setF] = useState<ShopForm>({});
@@ -30,6 +30,7 @@ function ShopEditor({ shop }: { shop: Shop }) {
       baseUrl: f.baseUrl,
       logoUrl: f.logoUrl || null,
       footerNote: f.footerNote || null,
+      smsSender: f.smsSender || null,
       isActive: f.isActive,
       digestEnabled: f.digestEnabled,
       digestKind: f.digestKind,
@@ -58,6 +59,7 @@ function ShopEditor({ shop }: { shop: Shop }) {
         {text('accent', 'Link colour', 'e.g. #3B5266')}
         {text('button', 'Button colour', 'Optional, e.g. #E8537A')}
         {text('footerNote', 'Footer note', 'Optional line above the legal footer')}
+        {text('smsSender', 'SMS sender', 'Twilio Messaging Service SID (MG…) or sending number; texts need one')}
         <Field label="Weekly digest">
           <select aria-label="Weekly digest" className={selectClass} value={f.digestEnabled ? (f.digestKind ?? 'materials') : 'off'} onChange={(e) => setF({ ...f, digestEnabled: e.target.value !== 'off', ...(e.target.value !== 'off' ? { digestKind: e.target.value as 'materials' | 'categories' } : {}) })}>
             <option value="off">Off</option>
