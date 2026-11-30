@@ -112,20 +112,30 @@ describe('links', () => {
     expect(r.text).not.toContain('From £9.25');
   });
 
-  it('a Hero with headingUrl opens with its heading, linked (as is the image) to the product', async () => {
-    const hero = (headingUrl?: string) =>
+  it('a Hero with headingUrl opens the email: its heading takes the shop name’s place, linked to the product (as is the image)', async () => {
+    const hero = (headingUrl?: string, before: object[] = []) =>
       renderTemplate({
         templateKey: 'manual',
         kind: 'manual',
-        data: { blocks: [{ type: 'Hero', props: { heading: 'Padded jacket, just £23.22', headingUrl, imageUrl: 'https://img.example.com/j.jpg', body: 'Warm.' } }] },
+        data: { blocks: [...before, { type: 'Hero', props: { heading: 'Padded jacket, just £23.22', headingUrl, imageUrl: 'https://img.example.com/j.jpg', body: 'Warm.' } }] as never },
         contact,
         sendId: 's',
       });
     const body = (html: string) => html.slice(html.indexOf('<body'));
+    const count = (html: string, s: string) => html.split(s).length - 1;
     const linked = body((await hero('https://filament.cleverdeals.net/shop/ralawise-r233m')).html);
-    expect(linked.indexOf('<h1')).toBeLessThan(linked.indexOf('<img'));
+    expect(count(linked, 'Padded jacket, just £23.22')).toBe(2); // the top bar + the image's alt; no second heading
+    expect(linked).not.toContain('<h1');
+    expect(linked.slice(0, linked.indexOf('<img'))).not.toContain(COMPANY.tradingName); // the top bar
+    expect(linked.indexOf('Padded jacket')).toBeLessThan(linked.indexOf('<img'));
     expect(hrefs(linked).filter((h) => h.includes('/shop/ralawise-r233m'))).toHaveLength(2);
+    // Not first: the shop's name stays on top and the Hero shows its own linked heading above its image.
+    const second = body((await hero('https://filament.cleverdeals.net/shop/ralawise-r233m', [{ type: 'Text', props: { body: 'Hello.' } }])).html);
+    expect(second.slice(0, second.indexOf('Hello.'))).toContain(COMPANY.tradingName);
+    expect(second.indexOf('<h1')).toBeLessThan(second.indexOf('<img'));
+    // No headingUrl: as before.
     const plain = body((await hero()).html);
+    expect(plain.slice(0, plain.indexOf('<img'))).toContain(COMPANY.tradingName);
     expect(plain.indexOf('<img')).toBeLessThan(plain.indexOf('<h1'));
   });
 

@@ -41,8 +41,9 @@ export interface BackInStockEntry {
 }
 
 export type Block =
-  /** headingUrl: the heading becomes a link and opens the email, above the image (which links there too). */
-  | { type: 'Hero'; props: { heading: string; headingUrl?: string; body?: string; imageUrl?: string; imageAlt?: string; ctaLabel?: string; ctaUrl?: string } }
+  /** headingUrl: the heading becomes a link and opens the email, above the image (which links there too).
+   *  As the first block, the heading takes the top bar's place (headingInHeader, set by the renderer). */
+  | { type: 'Hero'; props: { heading: string; headingUrl?: string; headingInHeader?: boolean; body?: string; imageUrl?: string; imageAlt?: string; ctaLabel?: string; ctaUrl?: string } }
   | { type: 'Text'; props: { body: string } }
   | { type: 'FeaturedText'; props: { heading?: string; markdown: string } }
   | { type: 'ProductGrid'; props: { title?: string; products: ProductCard[]; cta?: 'view' | 'add' } }
@@ -98,7 +99,7 @@ function Hero({ p, ctx }: { p: Extract<Block, { type: 'Hero' }>['props']; ctx: B
   ) : null;
   return (
     <Section style={{ margin: '0 0 20px' }}>
-      {href ? heading : null}
+      {href && !p.headingInHeader ? heading : null}
       {img && href ? <Link href={href}>{img}</Link> : img}
       {href ? null : heading}
       {p.body ? <Text style={text}>{p.body}</Text> : null}

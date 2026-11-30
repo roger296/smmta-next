@@ -118,8 +118,13 @@ async function renderInShop(input: RenderInput): Promise<RenderedEmail> {
       contactId: '',
       isTrade: input.contact.isTrade,
     };
+    // An email opening with a linked headline shows it in the top bar, not the shop's name.
+    const first = blocks[0];
+    const opener = first?.type === 'Hero' && first.props.headingUrl ? first : null;
+    const shown = opener ? [{ ...opener, props: { ...opener.props, headingInHeader: true } }, ...blocks.slice(1)] : blocks;
     const element = (
       <Layout
+        headline={opener ? { text: opener.props.heading, href: trackLink(opener.props.headingUrl!, ctx) } : null}
         preheader={preheader}
         cls={cls}
         why={def.why}
@@ -127,7 +132,7 @@ async function renderInShop(input: RenderInput): Promise<RenderedEmail> {
         unsubscribeUrl={cls === 'marketing' ? unsubscribeUrl(TOKEN) : undefined}
         preferencesUrl={cls === 'marketing' ? preferencesUrl(TOKEN) : undefined}
       >
-        {blocks.map((b, i) => renderBlock(b, ctx, i))}
+        {shown.map((b, i) => renderBlock(b as Block, ctx, i))}
       </Layout>
     );
     const html = tagLinks(await render(element), ctx);
