@@ -1,7 +1,8 @@
-import { pgTable, jsonb, timestamp, varchar, integer, uniqueIndex } from 'drizzle-orm/pg-core';
+import { pgTable, jsonb, timestamp, varchar, integer, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 import { pk, companyId, auditTimestamps, sourceChannelEnum, reservationStatusEnum } from './common.js';
 import { stockItems } from './products.js';
+import { channels } from './channels.js';
 
 // ============================================================
 // Stock Reservations
@@ -57,6 +58,9 @@ export const stockReservations = pgTable('stock_reservations', {
   id: pk(),
   companyId: companyId(),
   sourceChannel: sourceChannelEnum('source_channel').notNull().default('API'),
+  /** The shop (sales channel) this came from, when a storefront sent it
+   *  (docs/messaging/SPEC.md 4.2). Null for other sources. */
+  salesChannelId: uuid('sales_channel_id').references(() => channels.id),
   status: reservationStatusEnum('status').notNull().default('HELD'),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   metadata: jsonb('metadata').$type<ReservationMetadata>(),

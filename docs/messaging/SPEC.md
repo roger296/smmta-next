@@ -110,10 +110,12 @@ work. A contact with a phone but no email (an SMS-only sign-up) needs
   (contact, channel) with `status` — `none` (no consent; the default, and D5's
   flag), `all`, `transactional_only`, `never` — plus `changed_at`, `source`,
   `evidence`.
-- **The consent log gains a `channel` column** (`email_consent_events.channel`,
-  default `email`), so every channel's changes sit in the one append-only log,
-  under the same trigger rule: no consent row changes without its event in the
-  same transaction.
+- **SMS and WhatsApp consent changes are logged in `contact_consent_events`**
+  (append-only, same trigger rule as email: no consent row changes without its
+  event in the same transaction). *Built differently from the first draft,
+  which put a `channel` column on `email_consent_events`: that log's statuses
+  have no `none`, which phone numbers from orders need (D5), so email keeps its
+  log untouched and the other channels have their own with the same guards.*
 - **Per-shop opt-outs — new `contact_brand_optouts`** (contact, shop, channel,
   at, source). Consent is CleverDeals-wide; this records "not from this shop on
   this channel". The preferences page shows a switch per shop per channel.

@@ -32,6 +32,7 @@ import type { Block } from '../templates/blocks.js';
 import { buildAudience, segmentSchema } from './audience.service.js';
 import type { Contact } from './contacts.service.js';
 import { getEmailSettings } from './settings.service.js';
+import { defaultBrand } from '../../messaging/brands.service.js';
 
 export type Campaign = typeof emailCampaigns.$inferSelect;
 
@@ -60,6 +61,9 @@ export interface CampaignInput {
   sendWindowMinutes?: number;
   overrideGap?: boolean;
   utmCampaign?: string | null;
+  /** The shop it is sent as (docs/messaging/SPEC.md 4.6). Defaults to the
+   *  shop at STOREFRONT_BASE_URL. */
+  brandId?: string | null;
 }
 
 /** What a content builder returns per contact: blocks (+ optional subject)
@@ -144,6 +148,8 @@ export class CampaignsService {
         overrideGap: input.overrideGap ?? false,
         createdBy: actor,
         utmCampaign: input.utmCampaign ?? null,
+        brandId: input.brandId ?? (await defaultBrand())?.id ?? null,
+        channel: 'email',
       })
       .returning();
     return c!;
@@ -293,6 +299,8 @@ export class CampaignsService {
         companyId: getSingletonCompanyId(),
         campaignId: c.id,
         contactId: contact.id,
+        brandId: c.brandId,
+        channel: c.channel,
         class: c.class,
         kind: c.kind === 'automation' ? (c.automationKey ?? 'automation') : c.kind,
         templateKey: c.templateKey,

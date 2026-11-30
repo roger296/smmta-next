@@ -52,6 +52,9 @@ export interface CreateReservationInput {
   ttlSeconds: number;
   /** Optional source channel override; defaults to API. */
   sourceChannel?: 'API';
+  /** The shop (sales channel) of the storefront that made the basket, from its
+   *  API key; carried onto the order (docs/messaging/SPEC.md 4.2). */
+  salesChannelId?: string | null;
   metadata?: ReservationMetadata;
   /** The storefront's standard delivery rate. When given, the reservation
    *  quotes the delivery charge per parcel (see delivery.ts), returns it, and
@@ -179,6 +182,7 @@ export class ReservationService {
         .values({
           companyId,
           sourceChannel: input.sourceChannel ?? 'API',
+          salesChannelId: input.salesChannelId ?? null,
           status: 'HELD',
           expiresAt,
           metadata: input.metadata ?? null,
@@ -357,6 +361,7 @@ export class ReservationService {
           grandTotal: inputs.totals.grandTotal,
           status: 'ALLOCATED',
           sourceChannel: 'API',
+          salesChannelId: reservation.salesChannelId ?? null,
           integrationMetadata: inputs.integrationMetadata ?? null,
           thirdPartyOrderId: inputs.thirdPartyOrderId ?? null,
           ...(inputs.vatTreatment ? { vatTreatment: inputs.vatTreatment } : {}),

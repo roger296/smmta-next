@@ -20,6 +20,10 @@ const envBool = (defaultValue: boolean) =>
       return defaultValue;
     });
 
+/** A channel's send mode. Empty counts as unset: compose passes an unset
+ *  variable through as "", which must mean "off", not a failed boot. */
+const sendModeSchema = z.preprocess((v) => (v === '' ? undefined : v), z.enum(['sandbox', 'allowlist', 'live']).optional());
+
 const envSchema = z.object({
   // Server
   // Default API port. The storefront (Prompt 7) takes :3000, so the API
@@ -183,9 +187,16 @@ const envSchema = z.object({
   //   live      — real sends to everyone the gate allows. Set by a person only.
   // Left unset, the sender refuses to run at all, so nothing goes out until
   // someone has chosen a mode.
-  EMAIL_SEND_MODE: z.enum(['sandbox', 'allowlist', 'live']).optional(),
+  EMAIL_SEND_MODE: sendModeSchema,
   /** Comma-separated addresses that `allowlist` mode and test sends may reach. */
   EMAIL_TEST_ALLOWLIST: z.string().default(''),
+  // SMS and WhatsApp (docs/messaging/SPEC.md section 7): each channel has its
+  // own switch with the same values as EMAIL_SEND_MODE. Unset = that channel
+  // sends nothing. Only a person sets `live`.
+  SMS_SEND_MODE: sendModeSchema,
+  SMS_TEST_ALLOWLIST: z.string().default(''),
+  WHATSAPP_SEND_MODE: sendModeSchema,
+  WHATSAPP_TEST_ALLOWLIST: z.string().default(''),
   EMAIL_FROM_ADDRESS: z.string().default('sales@cleverdeals.net'),
   EMAIL_FROM_NAME: z.string().default('CleverDeals'),
   EMAIL_REPLY_TO: z.string().default('sales@cleverdeals.net'),

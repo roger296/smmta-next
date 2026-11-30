@@ -35,6 +35,8 @@ import { randomBytes } from 'node:crypto';
 import { pk, companyId } from './common.js';
 import { customers } from './customers.js';
 import { storefrontUsers } from './identity.js';
+import { messageChannelEnum } from './messaging-enums.js';
+import { channels } from './channels.js';
 
 export const emailMarketingStatusEnum = pgEnum('email_marketing_status', [
   'all',
@@ -222,6 +224,9 @@ export const emailCampaigns = pgTable(
     approvedBy: text('approved_by'),
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     utmCampaign: varchar('utm_campaign', { length: 100 }),
+    /** The shop the campaign is sent as (docs/messaging/SPEC.md 4.6). */
+    brandId: uuid('brand_id'),
+    channel: messageChannelEnum('channel').notNull().default('email'),
     expandedAt: timestamp('expanded_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -256,6 +261,13 @@ export const emailSends = pgTable(
     dropReason: varchar('drop_reason', { length: 64 }),
     subject: text('subject'),
     sendgridMessageId: varchar('sendgrid_message_id', { length: 200 }),
+    /** Any provider's message id (SendGrid, Twilio). */
+    providerMessageId: varchar('provider_message_id', { length: 200 }),
+    channel: messageChannelEnum('channel').notNull().default('email'),
+    /** The shop it was sent as. */
+    brandId: uuid('brand_id'),
+    /** The address used, so a later change of address keeps history true. */
+    address: varchar('address', { length: 320 }),
     /** Not sent before this time (send windows, retry backoff). */
     notBefore: timestamp('not_before', { withTimezone: true }).notNull().defaultNow(),
     attempts: integer('attempts').notNull().default(0),
@@ -288,6 +300,7 @@ export const emailEvents = pgTable(
     sendId: uuid('send_id').references(() => emailSends.id, { onDelete: 'set null' }),
     sgEventId: varchar('sg_event_id', { length: 200 }).notNull(),
     event: varchar('event', { length: 40 }).notNull(),
+    channel: messageChannelEnum('channel').notNull().default('email'),
     payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
     occurredAt: timestamp('occurred_at', { withTimezone: true }),
     receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
@@ -425,6 +438,8 @@ export const emailCarts = pgTable(
     /** The storefront's cart id (opaque here) and which storefront. */
     externalCartId: varchar('external_cart_id', { length: 100 }).notNull(),
     channel: varchar('channel', { length: 64 }).notNull().default('storefront'),
+    /** The shop the basket belongs to, from the storefront's key. */
+    salesChannelId: uuid('sales_channel_id').references(() => channels.id),
     contactId: uuid('contact_id')
       .notNull()
       .references(() => emailContacts.id),

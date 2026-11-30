@@ -32,6 +32,7 @@ import {
 import { auditTimestamps, companyId, pk } from './common.js';
 import { products } from './products.js';
 import { emailContacts, emailSends } from './email.js';
+import { channels } from './channels.js';
 
 export const stockNotifications = pgTable(
   'stock_notifications',
@@ -42,6 +43,9 @@ export const stockNotifications = pgTable(
       .notNull()
       .references(() => products.id, { onDelete: 'cascade' }),
     email: varchar('email', { length: 320 }).notNull(),
+    /** The shop (sales channel) this came from, when a storefront sent it
+     *  (docs/messaging/SPEC.md 4.2). Null for other sources. */
+    salesChannelId: uuid('sales_channel_id').references(() => channels.id),
     subscribedToNewsletter: boolean('subscribed_to_newsletter')
       .notNull()
       .default(false),
@@ -80,6 +84,9 @@ export const newsletterSubscribers = pgTable(
      *  `footer_signup`. Useful for reporting and for tailoring future
      *  messages by acquisition source. */
     source: varchar('source', { length: 64 }).notNull(),
+    /** The shop (sales channel) this came from, when a storefront sent it
+     *  (docs/messaging/SPEC.md 4.2). Null for other sources. */
+    salesChannelId: uuid('sales_channel_id').references(() => channels.id),
     subscribedAt: timestamp('subscribed_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

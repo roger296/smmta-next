@@ -372,6 +372,13 @@
       "when": 1793974056569,
       "tag": "0052_email_contact_lists",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796032945990,
+      "tag": "0053_messaging_foundation",
+      "breakpoints": true
     }
   ]
 }

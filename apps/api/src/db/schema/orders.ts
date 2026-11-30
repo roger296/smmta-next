@@ -12,6 +12,7 @@ import {
 import { customers, customerContacts, customerDeliveryAddresses, customerInvoiceAddresses } from './customers.js';
 import { products } from './products.js';
 import { warehouses } from './reference.js';
+import { channels } from './channels.js';
 
 // ============================================================
 // Custom Order Statuses
@@ -52,6 +53,9 @@ export const customerOrders = pgTable('customer_orders', {
   taxInclusive: boolean('tax_inclusive').notNull().default(false),
   vatTreatment: vatTreatmentEnum('vat_treatment').notNull().default('STANDARD_VAT_20'),
   sourceChannel: sourceChannelEnum('source_channel').notNull().default('MANUAL'),
+  /** The shop (sales channel) this came from, when a storefront sent it
+   *  (docs/messaging/SPEC.md 4.2). Null for other sources. */
+  salesChannelId: uuid('sales_channel_id').references(() => channels.id),
   integrationMetadata: jsonb('integration_metadata'),
   trackingNumber: varchar('tracking_number', { length: 200 }),
   trackingLink: varchar('tracking_link', { length: 500 }),

@@ -16,6 +16,9 @@ import type { Executor } from '../lib/db.js';
 import { ContactsService, type Contact } from './contacts.service.js';
 import { getEmailSettings } from './settings.service.js';
 import type { EmailSettings } from '../lib/settings-defaults.js';
+import { MessagingConsentService } from '../../messaging/consent.service.js';
+
+const optOuts = new MessagingConsentService();
 
 export type EmailSend = typeof emailSends.$inferSelect;
 
@@ -32,6 +35,8 @@ export interface EnqueueInput {
   variant?: string | null;
   overrideGap?: boolean;
   now?: Date;
+  /** The shop it is sent as; its opt-outs apply (docs/messaging/SPEC.md 4.4). */
+  brandId?: string | null;
 }
 
 export interface EnqueueResult {
@@ -77,6 +82,7 @@ export class SendsService {
       settings,
       overrideGap: input.overrideGap,
       unengagedStreak: input.class === 'marketing' ? await unengagedStreak(contact, settings.unengaged_limit, ex) : 0,
+      optedOutOfBrand: await optOuts.isOptedOut(contact.id, input.brandId, 'email', ex),
     });
 
     const [row] = await ex
@@ -85,6 +91,7 @@ export class SendsService {
         companyId: getSingletonCompanyId(),
         campaignId: input.campaignId ?? null,
         contactId: contact.id,
+        brandId: input.brandId ?? null,
         class: input.class,
         kind: input.kind,
         templateKey: input.templateKey,

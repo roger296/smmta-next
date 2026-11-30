@@ -20,10 +20,27 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '../../../config/database.js';
 import { getSingletonCompanyId } from '../../../shared/auth/company.js';
 import { emailCarts, emailContacts } from '../../../db/schema/index.js';
-import { apiKeyAuth } from '../../../shared/middleware/api-key.js';
+import { apiKeyAuth, getApiKeyContext } from '../../../shared/middleware/api-key.js';
+import type { FastifyRequest } from 'fastify';
+import { brandForChannel } from '../../messaging/brands.service.js';
+import { MessagingContactsService, type BrandVia } from '../../messaging/contacts.service.js';
 import { addInterestPoints, MATERIAL_KEYS } from '../lib/interests.js';
 import { ConsentTransitionError, ContactsService } from '../services/contacts.service.js';
 import { getEmailSettings } from '../services/settings.service.js';
+
+const messaging = new MessagingContactsService();
+
+/** Record which shop the person reached us through: the calling storefront's
+ *  key names its sales channel (docs/messaging/SPEC.md 4.2). Never fails the
+ *  request it is part of. */
+async function connectToShop(request: FastifyRequest, contactId: string, via: BrandVia): Promise<void> {
+  try {
+    const brand = await brandForChannel(getApiKeyContext(request).channelId);
+    if (brand) await messaging.connect(contactId, brand.id, via);
+  } catch {
+    // Best effort.
+  }
+}
 
 const who = z.object({ ip: z.string().max(64).optional(), userAgent: z.string().max(500).optional() });
 
@@ -55,6 +72,7 @@ export async function storefrontEmailRoutes(app: FastifyInstance) {
           evidence,
         });
       }
+      await connectToShop(request, contact.id, b.form === 'signup_form' ? 'signup' : 'checkout');
       return { success: true, data: { ok: true } };
     } catch (err) {
       if (err instanceof ConsentTransitionError) return reply.status(422).send({ success: false, error: 'could not record consent' });
@@ -82,6 +100,7 @@ export async function storefrontEmailRoutes(app: FastifyInstance) {
           .set({ interests: addInterestPoints(fresh.interests, keys, s.interest_decay.interested_threshold + 2, new Date()) })
           .where(eq(emailContacts.id, contact.id));
       }
+      await connectToShop(request, contact.id, 'signup');
       // The same answer whether or not the address was new: no enumeration.
       return { success: true, data: { ok: true } };
     } catch (err) {
@@ -104,8 +123,9 @@ export async function storefrontEmailRoutes(app: FastifyInstance) {
       const now = new Date();
       await getDb()
         .insert(emailCarts)
-        .values({ companyId: getSingletonCompanyId(), externalCartId: b.cartId, channel: b.channel, contactId: contact.id, lines: b.lines, updatedAt: now })
+        .values({ companyId: getSingletonCompanyId(), externalCartId: b.cartId, channel: b.channel, salesChannelId: getApiKeyContext(request).channelId, contactId: contact.id, lines: b.lines, updatedAt: now })
         .onConflictDoUpdate({ target: [emailCarts.channel, emailCarts.externalCartId], set: { contactId: contact.id, lines: b.lines, updatedAt: now, orderedAt: null } });
+      await connectToShop(request, contact.id, 'basket');
       return { success: true, data: { ok: true } };
     } catch (err) {
       if (err instanceof ConsentTransitionError) return reply.status(422).send({ success: false, error: 'invalid address' });

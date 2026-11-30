@@ -30,6 +30,7 @@ export const GATE_REASONS = [
   'allowlist',
   'digest_disabled',
   'new_product_disabled',
+  'brand_opt_out',
 ] as const;
 export type GateReason = (typeof GATE_REASONS)[number];
 
@@ -83,6 +84,10 @@ export interface GateInput {
   /** The send window applies when it is set; the sender sets it, a campaign
    *  being planned for later does not. */
   checkWindow?: boolean;
+  /** The contact opted out of the sending shop on this channel
+   *  (docs/messaging/SPEC.md 4.4). Holds back that shop's marketing and
+   *  service messages; never order messages or something they asked for. */
+  optedOutOfBrand?: boolean;
 }
 
 const HOUR_MS = 3_600_000;
@@ -99,6 +104,10 @@ export function canSend(contact: GateContact, input: GateInput): GateResult {
   if (!policy.badAddressAllowed) {
     const bad = badAddressReason(contact, now, settings);
     if (bad) return { ok: false, reason: bad };
+  }
+
+  if (input.optedOutOfBrand && (input.class === 'marketing' || input.class === 'service')) {
+    return { ok: false, reason: 'brand_opt_out' };
   }
 
   if (input.class !== 'marketing') return { ok: true };
