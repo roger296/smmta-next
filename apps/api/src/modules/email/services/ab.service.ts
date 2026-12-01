@@ -118,7 +118,9 @@ export class AbService {
       const [first] = await getDb()
         .select({ at: sql<Date | null>`min(${emailSends.sentAt})` })
         .from(emailSends)
-        .where(eq(emailSends.campaignId, a.id));
+        // The test groups' first send starts the clock. Test sends (no variant)
+        // go out days before, and would decide the test on no data at all.
+        .where(and(eq(emailSends.campaignId, a.id), isNotNull(emailSends.variant)));
       if (!first?.at || new Date(first.at).getTime() + settings.ab_test.decide_after_hours * HOUR_MS > now.getTime()) continue;
       const r = await this.rates(a.id);
       const winner: 'A' | 'B' = r.B.rate > r.A.rate ? 'B' : 'A';

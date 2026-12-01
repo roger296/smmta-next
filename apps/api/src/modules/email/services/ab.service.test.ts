@@ -66,6 +66,28 @@ describe('A/B', () => {
     expect(await ab.decideDue(new Date(T0.getTime() + 5 * 3_600_000))).toBe(0); // once
   });
 
+  it('test sends made the day before never start the clock', async () => {
+    const { a, contacts } = await abCampaign(200);
+    const dayBefore = new Date(T0.getTime() - 24 * 3_600_000);
+    await getDb().insert(emailSends).values({
+      companyId: contacts[0]!.companyId,
+      campaignId: a.id,
+      contactId: contacts[0]!.id,
+      class: 'marketing',
+      kind: 'test',
+      templateKey: 'manual',
+      idempotencyKey: `test:${a.id}:${Date.now()}`,
+      status: 'sent',
+      sentAt: dayBefore,
+      notBefore: new Date('9999-01-01'),
+    });
+    await campaigns.expandOrSplit(a.id, T0);
+    expect(await ab.decideDue(T0)).toBe(0); // the test groups haven't gone yet
+    await getDb().update(emailSends).set({ status: 'sent', sentAt: T0 }).where(and(eq(emailSends.campaignId, a.id), sql`${emailSends.variant} is not null`));
+    expect(await ab.decideDue(new Date(T0.getTime() + 3_600_000))).toBe(0);
+    expect(await ab.decideDue(new Date(T0.getTime() + 2 * 3_600_000))).toBe(1);
+  });
+
   it('a tie goes to A', async () => {
     const { a } = await abCampaign(200);
     await campaigns.expandOrSplit(a.id, T0);
