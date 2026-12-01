@@ -74,8 +74,16 @@ export function resolveVariant(
 export function initialSelection(
   axes: string[],
   variants: FullVariant[],
-  fromQuery: Record<string, string>,
+  rawQuery: Record<string, string>,
 ): Record<string, string> {
+  // Links from emails and feeds write the colour in lower case ("black"); the
+  // variants say "Black". Take the address's value as the variant spells it.
+  const fromQuery: Record<string, string> = {};
+  for (const [axis, value] of Object.entries(rawQuery)) {
+    const want = value.trim().toLowerCase();
+    const match = variants.map((v) => v.attributes?.[axis]).find((a) => a?.toLowerCase() === want);
+    fromQuery[axis] = match ?? value;
+  }
   const fits = (v: FullVariant) =>
     Object.entries(fromQuery).every(([axis, value]) => v.attributes?.[axis] === value);
   const sellable = (v: FullVariant) => isSellable(effectiveStockState(v));

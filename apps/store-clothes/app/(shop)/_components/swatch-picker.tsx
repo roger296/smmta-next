@@ -15,7 +15,7 @@
  */
 import * as React from 'react';
 import Image from 'next/image';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import type { FullVariant } from '@/lib/api-types';
 import { DISPATCH_COPY, effectiveStockState, isSellable } from '@/lib/dispatch-copy';
 import { initialSelection, listAxisValues, resolveVariant } from '@/lib/variant-selector';
@@ -30,7 +30,6 @@ export interface SwatchPickerProps {
 }
 
 export function SwatchPicker({ groupName, variants, attributeAxes }: SwatchPickerProps) {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const axes = attributeAxes && attributeAxes.length > 0 ? attributeAxes : ['colour'];
 
@@ -51,7 +50,9 @@ export function SwatchPicker({ groupName, variants, attributeAxes }: SwatchPicke
       if (selection[ax]) next.set(ax, selection[ax]!);
     }
     const qs = next.toString();
-    router.replace(qs ? `?${qs}` : '?', { scroll: false });
+    // Only the address bar changes: router.replace would fetch the whole page
+    // again from the server (it is never cached) after every pick, and on arrival.
+    if (qs !== searchParams.toString()) window.history.replaceState(null, '', qs ? `?${qs}` : '?');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selection]);
 
