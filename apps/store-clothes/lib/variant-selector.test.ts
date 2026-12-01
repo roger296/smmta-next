@@ -69,6 +69,11 @@ describe('initialSelection', () => {
     expect(initialSelection(axes, variants, { colour: 'Blue' })).toEqual({ size: 'L', colour: 'Blue' });
   });
 
+  it('reads the address whatever its case, as emails write it ("black")', () => {
+    expect(initialSelection(axes, variants, { colour: 'blue' })).toEqual({ size: 'L', colour: 'Blue' });
+    expect(initialSelection(axes, variants, { size: 'm', colour: 'RED' })).toEqual({ size: 'M', colour: 'Red' });
+  });
+
   it('keeps a full selection from the address as it is', () => {
     expect(initialSelection(axes, variants, { size: 'S', colour: 'Red' })).toEqual({ size: 'S', colour: 'Red' });
   });
