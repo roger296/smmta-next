@@ -99,9 +99,32 @@ and the same by product. Products the email featured (its ProductGrid) are
 listed first, marked "in the email", even when nobody looked.
 
 API (signed-in admin; the Claude connector reaches them too):
-`GET /api/v1/analytics/shops`, `/overview`, `/pages`, `/products`,
+`GET /api/v1/analytics/shops`, `/overview`, `/summary` (overview + sources), `/pages`, `/products`,
 `/sources` (each takes `from` / `to` UK dates or `days`, `channel`, and
 `limit` where it lists) and `/analytics/campaigns/:id`.
+
+## Claude connector
+
+Three named tools on `POST /api/mcp` (`admin:mcp` keys; docs/MCP-CONNECTOR.md):
+
+- `admin_analytics_overview` (`from?, to?, days?, channel?`) — the totals,
+  day by day, devices, sources, top sites and email campaigns
+  (`GET /analytics/summary`);
+- `admin_analytics_products` (same, plus `limit?`);
+- `admin_analytics_campaign` (`id`) — one email campaign end to end, by product.
+
+So "which products from the clothing email sold?" is one call.
+
+## Nightly upkeep
+
+Worker job `analytics-nightly`, 01:30 UK (`nightly.service.ts`):
+
+1. Daily totals for yesterday into `web_daily_stats` — a shop-wide row per
+   shop (product id all zeros) and a row per product viewed, added or
+   ordered — plus any of the six days before with events but no totals.
+   Re-running a day replaces it.
+2. Salts older than yesterday deleted.
+3. Detailed events older than 13 months deleted; the daily totals stay.
 
 ## Switches
 
@@ -112,6 +135,6 @@ API (signed-in admin; the Claude connector reaches them too):
 
 ## Code
 
-- API: `apps/api/src/modules/analytics/` — `classify.ts` (pure), `collect.service.ts`, `collect.routes.ts`, `reports.service.ts`, `analytics-admin.routes.ts`. Tables in `apps/api/src/db/schema/analytics.ts`, migration 0058.
+- API: `apps/api/src/modules/analytics/` — `classify.ts` (pure), `collect.service.ts`, `collect.routes.ts`, `reports.service.ts`, `analytics-admin.routes.ts`, `nightly.service.ts`. Tables in `apps/api/src/db/schema/analytics.ts`, migration 0058.
 - Admin: `apps/web/src/routes/_authed/analytics/index.tsx`, `apps/web/src/features/analytics/` (`api.ts`, `campaign-funnel.tsx`).
 - Shops (same files in both): `lib/site-stats.ts`, `components/site-stats.tsx`, `app/api/collect/route.ts`, `lib/client-ip.ts`.

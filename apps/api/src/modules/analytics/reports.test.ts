@@ -196,6 +196,8 @@ describe('routes', () => {
     expect((await get(`/analytics/sources?from=2031-03-10&to=2031-03-11&channel=${ch}`)).json().data.bySource.length).toBe(3);
     expect((await get(`/analytics/products?from=2031-03-10&to=2031-03-11&channel=${ch}&limit=1`)).json().data).toHaveLength(1);
     expect((await get(`/analytics/pages?from=2031-03-10&to=2031-03-11&channel=${ch}`)).json().data[0].path).toBe('/');
+    const sum = (await get(`/analytics/summary?from=2031-03-10&to=2031-03-11&channel=${ch}`)).json().data;
+    expect(sum).toMatchObject({ visitors: 4, sources: { campaigns: [{ campaignId }] } });
     expect((await get('/analytics/shops')).json().data.some((s: { id: string }) => s.id === ch)).toBe(true);
     expect((await get(`/analytics/campaigns/${campaignId}`)).statusCode).toBe(200);
   });

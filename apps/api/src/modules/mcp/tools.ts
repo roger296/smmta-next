@@ -261,6 +261,39 @@ export const ADMIN_TOOLS: AdminTool[] = [
     call: (a) => ({ method: 'POST', path: `/customers/${enc(a.id)}/notes`, body: without(a, 'id') }),
   },
 
+  // ── Store Analytics (docs/ANALYTICS.md) ───────────────────────
+  {
+    name: 'admin_analytics_overview',
+    description:
+      "The shops' own visitor statistics for a period: visitors (counted per day, no cookies), page views, product views, adds to basket, orders and sales ex VAT, a day-by-day series and devices; plus where visits came from (email, search, social, other sites, paid, direct), the top referring sites and the email campaigns that brought visits, with their orders and sales. Defaults to the last 30 days and every shop.",
+    input: {
+      from: date.optional().describe('First UK day, YYYY-MM-DD'),
+      to: date.optional().describe('Last UK day, YYYY-MM-DD'),
+      days: z.number().int().min(1).max(400).optional().describe('Instead of from/to: the last N days'),
+      channel: z.string().uuid().optional().describe("One shop's sales channel id (admin_get /analytics/shops)"),
+    },
+    call: (a) => ({ method: 'GET', path: '/analytics/summary', query: a }),
+  },
+  {
+    name: 'admin_analytics_products',
+    description: 'Products by visits for a period: views, viewers, adds to basket, orders, units and sales ex VAT from tracked visits. Same period and shop arguments as admin_analytics_overview.',
+    input: {
+      from: date.optional(),
+      to: date.optional(),
+      days: z.number().int().min(1).max(400).optional(),
+      channel: z.string().uuid().optional(),
+      limit: z.number().int().min(1).max(500).optional(),
+    },
+    call: (a) => ({ method: 'GET', path: '/analytics/products', query: a }),
+  },
+  {
+    name: 'admin_analytics_campaign',
+    description:
+      'What an email campaign led to in the shops: sent → delivered → clicked → visited → viewed a product → added to basket → ordered, sales ex VAT, and the same per product (the email\'s own products marked featured). Campaign ids: email_get_campaign_report with no id.',
+    input: { id: id('email campaign') },
+    call: (a) => ({ method: 'GET', path: `/analytics/campaigns/${enc(a.id)}` }),
+  },
+
   // ── Everything else ───────────────────────────────────────────
   {
     name: 'admin_list_endpoints',
