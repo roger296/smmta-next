@@ -26,6 +26,7 @@ import {
   ClipboardList,
   Puzzle,
   Mail,
+  BarChart3,
 } from 'lucide-react';
 
 interface NavItem {
@@ -41,6 +42,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', to: '/', icon: LayoutDashboard },
   { label: 'Digest', to: '/digest', icon: Newspaper },
   { label: 'Messaging', to: '/messaging', icon: Mail },
+  { label: 'Analytics', to: '/analytics', icon: BarChart3 },
   { label: 'Email outbox', to: '/outbox', icon: Send },
   { label: 'Approvals', to: '/approval', icon: Inbox },
   { label: 'Agents', to: '/agents', icon: Bot },

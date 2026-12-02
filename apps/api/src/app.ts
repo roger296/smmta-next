@@ -31,6 +31,7 @@ import {
 } from './modules/storefront/storefront.routes.js';
 import { notifyMeRoutes } from './modules/storefront/notify-me.routes.js';
 import { analyticsCollectRoutes } from './modules/analytics/collect.routes.js';
+import { analyticsAdminRoutes } from './modules/analytics/analytics-admin.routes.js';
 import { emailPublicRoutes } from './modules/email/public/public.routes.js';
 import { emailCartLinkRoutes } from './modules/email/public/cart-link.routes.js';
 import { emailMcpRoutes } from './modules/email/mcp/server.js';
@@ -239,6 +240,7 @@ export async function buildApp() {
   await app.register(emailAdminRoutes, { prefix: '/api/v1' });
   // Messaging: shops, lists, audiences, contact channels (JWT).
   await app.register(messagingAdminRoutes, { prefix: '/api/v1' });
+  await app.register(analyticsAdminRoutes, { prefix: '/api/v1' });
   // Storefront → email system: checkout consent, newsletter signup, baskets.
   await app.register(storefrontEmailRoutes, { prefix: '/api/v1' });
 

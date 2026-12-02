@@ -34,6 +34,7 @@ import { Route as AuthedCustomersIndexRouteImport } from './routes/_authed/custo
 import { Route as AuthedChatbotIndexRouteImport } from './routes/_authed/chatbot/index'
 import { Route as AuthedCategoriesIndexRouteImport } from './routes/_authed/categories/index'
 import { Route as AuthedApprovalIndexRouteImport } from './routes/_authed/approval/index'
+import { Route as AuthedAnalyticsIndexRouteImport } from './routes/_authed/analytics/index'
 import { Route as AuthedAgentsIndexRouteImport } from './routes/_authed/agents/index'
 import { Route as AuthedSuppliersNewRouteImport } from './routes/_authed/suppliers/new'
 import { Route as AuthedSuppliersIdRouteImport } from './routes/_authed/suppliers/$id'
@@ -197,6 +198,11 @@ const AuthedCategoriesIndexRoute = AuthedCategoriesIndexRouteImport.update({
 const AuthedApprovalIndexRoute = AuthedApprovalIndexRouteImport.update({
   id: '/approval/',
   path: '/approval/',
+  getParentRoute: () => AuthedRouteRoute,
+} as any)
+const AuthedAnalyticsIndexRoute = AuthedAnalyticsIndexRouteImport.update({
+  id: '/analytics/',
+  path: '/analytics/',
   getParentRoute: () => AuthedRouteRoute,
 } as any)
 const AuthedAgentsIndexRoute = AuthedAgentsIndexRouteImport.update({
@@ -415,6 +421,7 @@ export interface FileRoutesByFullPath {
   '/suppliers/$id': typeof AuthedSuppliersIdRoute
   '/suppliers/new': typeof AuthedSuppliersNewRoute
   '/agents/': typeof AuthedAgentsIndexRoute
+  '/analytics/': typeof AuthedAnalyticsIndexRoute
   '/approval/': typeof AuthedApprovalIndexRoute
   '/categories/': typeof AuthedCategoriesIndexRoute
   '/chatbot/': typeof AuthedChatbotIndexRoute
@@ -475,6 +482,7 @@ export interface FileRoutesByTo {
   '/suppliers/$id': typeof AuthedSuppliersIdRoute
   '/suppliers/new': typeof AuthedSuppliersNewRoute
   '/agents': typeof AuthedAgentsIndexRoute
+  '/analytics': typeof AuthedAnalyticsIndexRoute
   '/approval': typeof AuthedApprovalIndexRoute
   '/categories': typeof AuthedCategoriesIndexRoute
   '/chatbot': typeof AuthedChatbotIndexRoute
@@ -538,6 +546,7 @@ export interface FileRoutesById {
   '/_authed/suppliers/$id': typeof AuthedSuppliersIdRoute
   '/_authed/suppliers/new': typeof AuthedSuppliersNewRoute
   '/_authed/agents/': typeof AuthedAgentsIndexRoute
+  '/_authed/analytics/': typeof AuthedAnalyticsIndexRoute
   '/_authed/approval/': typeof AuthedApprovalIndexRoute
   '/_authed/categories/': typeof AuthedCategoriesIndexRoute
   '/_authed/chatbot/': typeof AuthedChatbotIndexRoute
@@ -601,6 +610,7 @@ export interface FileRouteTypes {
     | '/suppliers/$id'
     | '/suppliers/new'
     | '/agents/'
+    | '/analytics/'
     | '/approval/'
     | '/categories/'
     | '/chatbot/'
@@ -661,6 +671,7 @@ export interface FileRouteTypes {
     | '/suppliers/$id'
     | '/suppliers/new'
     | '/agents'
+    | '/analytics'
     | '/approval'
     | '/categories'
     | '/chatbot'
@@ -723,6 +734,7 @@ export interface FileRouteTypes {
     | '/_authed/suppliers/$id'
     | '/_authed/suppliers/new'
     | '/_authed/agents/'
+    | '/_authed/analytics/'
     | '/_authed/approval/'
     | '/_authed/categories/'
     | '/_authed/chatbot/'
@@ -938,6 +950,13 @@ declare module '@tanstack/react-router' {
       path: '/approval'
       fullPath: '/approval/'
       preLoaderRoute: typeof AuthedApprovalIndexRouteImport
+      parentRoute: typeof AuthedRouteRoute
+    }
+    '/_authed/analytics/': {
+      id: '/_authed/analytics/'
+      path: '/analytics'
+      fullPath: '/analytics/'
+      preLoaderRoute: typeof AuthedAnalyticsIndexRouteImport
       parentRoute: typeof AuthedRouteRoute
     }
     '/_authed/agents/': {
@@ -1248,6 +1267,7 @@ interface AuthedRouteRouteChildren {
   AuthedSuppliersIdRoute: typeof AuthedSuppliersIdRoute
   AuthedSuppliersNewRoute: typeof AuthedSuppliersNewRoute
   AuthedAgentsIndexRoute: typeof AuthedAgentsIndexRoute
+  AuthedAnalyticsIndexRoute: typeof AuthedAnalyticsIndexRoute
   AuthedApprovalIndexRoute: typeof AuthedApprovalIndexRoute
   AuthedCategoriesIndexRoute: typeof AuthedCategoriesIndexRoute
   AuthedChatbotIndexRoute: typeof AuthedChatbotIndexRoute
@@ -1297,6 +1317,7 @@ const AuthedRouteRouteChildren: AuthedRouteRouteChildren = {
   AuthedSuppliersIdRoute: AuthedSuppliersIdRoute,
   AuthedSuppliersNewRoute: AuthedSuppliersNewRoute,
   AuthedAgentsIndexRoute: AuthedAgentsIndexRoute,
+  AuthedAnalyticsIndexRoute: AuthedAnalyticsIndexRoute,
   AuthedApprovalIndexRoute: AuthedApprovalIndexRoute,
   AuthedCategoriesIndexRoute: AuthedCategoriesIndexRoute,
   AuthedChatbotIndexRoute: AuthedChatbotIndexRoute,

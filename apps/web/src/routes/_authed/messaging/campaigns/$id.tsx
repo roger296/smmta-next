@@ -21,6 +21,7 @@ import { fillTemplate, useShops, useWhatsappTemplates, type AudiencePreview } fr
 import { AudienceBuilder } from '@/features/messaging/audience-builder';
 import { composeSms, smsLength } from '@/features/messaging/sms';
 import { useQuery } from '@tanstack/react-query';
+import { CampaignFunnel } from '@/features/analytics/campaign-funnel';
 
 export const Route = createFileRoute('/_authed/messaging/campaigns/$id')({ component: CampaignPage });
 
@@ -329,6 +330,8 @@ function CampaignPage() {
           </CardContent>
         </Card>
       )}
+
+      {c.channel === 'email' && ['sending', 'paused', 'sent'].includes(c.status) && <CampaignFunnel campaignId={c.id} />}
     </div>
   );
 }
