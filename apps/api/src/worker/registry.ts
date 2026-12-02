@@ -123,6 +123,7 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
   { name: 'expired-draft-sweep', cron: '10 * * * *', description: 'Hourly: expire stale drafts (§17.7)' },
   { name: 'google-feed-build', cron: '40 2 * * *', description: 'Nightly: Google Merchant Centre product feeds' },
   { name: 'google-feed-stock-build', cron: '15 * * * *', description: 'Hourly: Merchant Centre price + availability feeds' },
+  { name: 'analytics-nightly', cron: '30 1 * * *', tz: 'Europe/London', description: 'Nightly 01:30 UK: Store Analytics daily totals, old salts and 13-month-old events deleted' },
   // Email system (modules/email/jobs/schedule.ts).
   ...EMAIL_SCHEDULED_JOBS,
 ];

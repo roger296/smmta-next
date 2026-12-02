@@ -138,12 +138,18 @@ subscriptions, pre-orders, settings and the rest.
 | `admin_add_customer_contact` | `id, name?, email?, mobile?, …` | Adds a contact |
 | `admin_add_customer_address` | `id, kind (delivery / invoice), address` | Adds an address |
 | `admin_add_customer_note` | `id, note` | Adds a note |
+| `admin_analytics_overview` | `from?, to?, days?, channel?` | Visitors, sources, campaigns and sales for a period (read) |
+| `admin_analytics_products` | `from?, to?, days?, channel?, limit?` | Products by views, baskets, orders and sales (read) |
+| `admin_analytics_campaign` | `id` | What an email campaign led to in the shops, by product (read) |
 | `admin_list_endpoints` | `search?` | Every route the connector may call (read) |
 | `admin_get` | `path, query?` | Reads any admin route (read) |
 | `admin_request` | `method, path, query?, body?` | Calls any admin route that changes something |
 
 ## Example requests
 
+- "Which products from the clothing email sold?" → `email_get_campaign_report` (no id) to find the campaign,
+  then `admin_analytics_campaign {"id": "…"}`.
+- "How many visitors did the shops have last week, and where from?" → `admin_analytics_overview {"days": 7}`.
 1. "Has the last order gone to the supplier?" → `admin_list_orders {"pageSize": 1}`,
    then `admin_get {"path": "/supplier-orders"}`.
 2. "Invoice order SO-1234 and email me the total" → `admin_list_orders {"search": "SO-1234"}`,

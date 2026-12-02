@@ -104,6 +104,16 @@ Future ecosystem integrations are expected to follow the same shape: an outbound
 - Code: `apps/api/src/modules/mcp/` (`catalogue.ts` = the routes it may call and the refused list: `/auth`, `/admin/api-keys`, storefront / order-feed / webhook routes, and campaign approval without `email:approve`). Every call is written to `mcp_audit` (route and status, never the body).
 - A new admin route is reachable by the connector automatically (through `admin_get` / `admin_request`). Add a named tool in `tools.ts` only for work done often, and list it in the doc (a test checks).
 
+### Store Analytics (the shops' own visitor statistics)
+
+- Replaces Google Analytics inside the admin (**Analytics** page). Spec and operations: `docs/ANALYTICS.md`. GA still runs behind the cookie banner for now.
+- **Cookieless.** Each shop's `SiteStats` (root layout), `TrackProductView` (range and product pages), `AddToCartButton` and `PurchaseEvent` send events to the shop's own `POST /api/collect`, which forwards them with the visitor's IP and browser to `POST /api/v1/storefront/events` (storefront key; the shop = the key's channel). The API drops bots and hashes IP + browser + shop with a **daily random salt** (`web_salts`, deleted after two days) into the visitor id; the IP is never stored. Global Privacy Control and the privacy page's "Count my visits" switch turn it off; `STORE_SITE_STATS_DISABLED=true` turns it off for a shop.
+- Each `web_events` row carries the **visit's source** (email / search / social / referral / paid / direct, `classify.ts`), copied from the visit's entry page to its later events that day. Our email links' `eid` credits the campaign (`email_campaign_id`); test sends never count.
+- Visitors are counted **per UK day** (no cookie). Sales are **ex VAT**; cancelled orders never count.
+- The shops no longer strip `utm_*` from `/shop/…` addresses (it cost every email click a redirect and lost the tags); the canonical link handles SEO.
+- Admin routes `/api/v1/analytics/*`; campaign page "What happened next"; connector tools `admin_analytics_overview` / `_products` / `_campaign`. Worker job `analytics-nightly` (01:30 UK): daily totals into `web_daily_stats`, old salts deleted, events older than 13 months deleted.
+- Code: `apps/api/src/modules/analytics/`, `apps/web/src/features/analytics/`, and in both shops `lib/site-stats.ts`, `components/site-stats.tsx`, `app/api/collect/route.ts`.
+
 ### Conversational search
 
 - The Clothes Shop header carries a natural-language search bar that submits to `/shop/search?q=...`. The API's `/storefront/search` endpoint parses the customer query through Claude Haiku into a structured `ParsedQuery` (category slug + filters + keywords + confidence), then feeds the structured form into the same `CategoryService.listCategoryProducts` that backs `/shop/c/...`. If the LLM call fails, the day's budget is exceeded, or `ANTHROPIC_API_KEY` isn't set, the service falls through to a plain keyword search across product names — the customer always gets something.

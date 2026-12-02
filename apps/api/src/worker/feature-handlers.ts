@@ -32,6 +32,7 @@ import {
 import { getEnv } from '../config/env.js';
 import { getSingletonCompanyId } from '../shared/auth/company.js';
 import { installEmailHandlers } from '../modules/email/jobs/handlers.js';
+import { runNightly } from '../modules/analytics/nightly.service.js';
 
 export function installFeatureHandlers(logger: Logger): void {
   installEmailHandlers(logger);
@@ -300,4 +301,8 @@ export function installFeatureHandlers(logger: Logger): void {
 
   setHandler('google-feed-build', () => buildFeeds('full'));
   setHandler('google-feed-stock-build', () => buildFeeds('stock'));
+
+  setHandler('analytics-nightly', async () => {
+    logger.info(await runNightly(), 'Store Analytics nightly upkeep');
+  });
 }

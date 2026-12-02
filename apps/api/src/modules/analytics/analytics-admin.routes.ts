@@ -62,6 +62,14 @@ export async function analyticsAdminRoutes(app: FastifyInstance) {
   }));
 
   app.get('/analytics/overview', (req, reply) => handled(reply, () => reports.overview(parseRange(req.query))));
+  /** Overview and sources together (the Claude connector's one-call summary). */
+  app.get('/analytics/summary', (req, reply) =>
+    handled(reply, async () => {
+      const r = parseRange(req.query);
+      const [overview, sources] = await Promise.all([reports.overview(r), reports.sources(r)]);
+      return { ...overview, sources };
+    }),
+  );
   app.get('/analytics/pages', (req, reply) =>
     handled(reply, () => {
       const r = parseRange(req.query);
