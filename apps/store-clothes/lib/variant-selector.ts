@@ -77,12 +77,14 @@ export function initialSelection(
   rawQuery: Record<string, string>,
 ): Record<string, string> {
   // Links from emails and feeds write the colour in lower case ("black"); the
-  // variants say "Black". Take the address's value as the variant spells it.
+  // variants say "Black". Take the address's value as the variant spells it,
+  // and drop one no variant has (a colour since discontinued), so the page
+  // opens on something that exists instead of "not in stock".
   const fromQuery: Record<string, string> = {};
   for (const [axis, value] of Object.entries(rawQuery)) {
     const want = value.trim().toLowerCase();
     const match = variants.map((v) => v.attributes?.[axis]).find((a) => a?.toLowerCase() === want);
-    fromQuery[axis] = match ?? value;
+    if (match) fromQuery[axis] = match;
   }
   const fits = (v: FullVariant) =>
     Object.entries(fromQuery).every(([axis, value]) => v.attributes?.[axis] === value);

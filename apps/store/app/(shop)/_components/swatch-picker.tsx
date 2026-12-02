@@ -11,6 +11,7 @@
  * borders, all-caps labels with wide tracking, steel-blue accent on the
  * price and selected swatch ring.
  */
+import { TrackProductView } from '@/components/site-stats';
 import * as React from 'react';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -64,6 +65,7 @@ export function SwatchPicker({ groupName, variants, priceRange }: SwatchPickerPr
 
   return (
     <div className="mt-6">
+      <TrackProductView productId={selected.id} />
       <div className="grid gap-10 md:grid-cols-2 md:gap-12">
         {/* Imagery column */}
         <div className="space-y-3">

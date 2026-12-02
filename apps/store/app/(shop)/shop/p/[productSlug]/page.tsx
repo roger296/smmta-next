@@ -10,6 +10,7 @@
  * works for them as a deep link, but the canonical points back to the
  * group page to avoid duplicate content.
  */
+import { TrackProductView } from '@/components/site-stats';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
@@ -260,6 +261,7 @@ export default async function StandaloneProductPage({
               : 'Out of stock — check back soon.'}
           </p>
 
+          <TrackProductView productId={product.id} groupId={product.groupId} />
           <AddToCartButton
             productId={product.id}
             inStock={product.availableQty > 0}

@@ -28,3 +28,4 @@ export * from './marketing.js';
 export * from './email.js';
 // Messaging across shops and channels (docs/messaging/SPEC.md)
 export * from './shop-messaging.js';
+export * from './analytics.js';

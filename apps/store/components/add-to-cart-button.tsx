@@ -12,6 +12,7 @@
  */
 import * as React from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { trackSiteAction } from '@/components/site-stats';
 import { addToCartEventParams, gaEvent, type CartItemForAnalytics } from '@/lib/analytics';
 
 interface AddArgs {
@@ -114,6 +115,7 @@ function AddToCartActiveButton({
       setError(null);
       setJustAdded(true);
       if (item) gaEvent('add_to_cart', addToCartEventParams(item, quantity));
+      trackSiteAction('add_to_cart', { productId });
       window.dispatchEvent(new Event('cart:updated'));
       setTimeout(() => setJustAdded(false), 6_000);
     },

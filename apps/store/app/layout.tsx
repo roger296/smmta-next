@@ -12,6 +12,7 @@ import { HeaderSearch } from '@/components/header-search';
 import { LEGAL } from '@/lib/legal';
 import { resolveMeasurementId } from '@/lib/analytics';
 import { AnalyticsConsent } from '@/components/analytics-consent';
+import { SiteStats } from '@/components/site-stats';
 
 const STORE_NAME = 'Filament Store';
 const STORE_TAGLINE =
@@ -128,6 +129,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </QueryProvider>
         {/* Google Analytics, loaded only after the visitor accepts. */}
         <AnalyticsConsent measurementId={resolveMeasurementId(getEnv())} />
+        {/* Store Analytics: the shop's own cookieless visitor counting. */}
+        <SiteStats enabled={getEnv().STORE_SITE_STATS_DISABLED !== 'true'} />
       </body>
     </html>
   );

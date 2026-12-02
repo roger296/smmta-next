@@ -17,6 +17,7 @@ import * as React from 'react';
 import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
 import type { FullVariant } from '@/lib/api-types';
+import { TrackProductView } from '@/components/site-stats';
 import { DISPATCH_COPY, effectiveStockState, isSellable } from '@/lib/dispatch-copy';
 import { initialSelection, listAxisValues, resolveVariant } from '@/lib/variant-selector';
 import { AddToCartButton } from '@/components/add-to-cart-button';
@@ -67,6 +68,7 @@ export function SwatchPicker({ groupName, variants, attributeAxes }: SwatchPicke
 
   return (
     <div className="mt-6">
+      <TrackProductView productId={display.id} />
       <div className="grid gap-10 md:grid-cols-2 md:gap-12">
         <div className="space-y-3">
           <div className="aspect-square overflow-hidden border border-[var(--brand-border)] bg-[var(--brand-bone)]">

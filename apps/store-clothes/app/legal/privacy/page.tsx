@@ -12,6 +12,7 @@
  */
 import type { Metadata } from 'next';
 import { LEGAL } from '@/lib/legal';
+import { SiteStatsOptOut } from '@/components/site-stats';
 import { ContactEmail, LegalPage, LegalSection } from '../_components/legal-page';
 
 export const revalidate = 86_400;
@@ -173,6 +174,17 @@ export default function PrivacyPage() {
           change your mind at any time with &ldquo;Cookie settings&rdquo; at the foot of every page;
           if you withdraw permission, we remove them.
         </p>
+        <p>
+          We also keep our own simple visitor statistics: which pages and products are viewed,
+          what is added to the basket, which orders are placed, the type of device, and whether a
+          visit came from one of our emails, a search engine, social media or another site. This
+          sets no cookies and stores nothing on your device. To count visitors, your internet
+          address and browser are combined with a random code that changes every day and is deleted
+          after two days, so we cannot recognise you from one day to the next or tell who you are.
+          The statistics are kept for 13 months. You can switch this off below, or with your
+          browser&rsquo;s Global Privacy Control setting.
+        </p>
+        <SiteStatsOptOut />
       </LegalSection>
 
       <LegalSection id="marketing" heading="10. Marketing">

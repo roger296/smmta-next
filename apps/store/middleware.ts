@@ -9,16 +9,12 @@
  *
  *   2. **SEO canonicalisation.** Mixed-case slugs under `/shop/...`
  *      308-redirect to their lowercase form so search engines index
- *      one canonical URL. `utm_*` params are stripped on shop /
- *      catalogue pages — analytics still capture them via the
- *      Referer / first-page navigation, but they shouldn't fragment
- *      caches or appear as duplicate content. `?colour=` is preserved
- *      because it's a real UI state on group pages (the page's
- *      `<link rel="canonical">` points at the bare `/shop/[slug]`).
- *
- *      We don't redirect `/api/*` or `/admin/*` (admin login + API
- *      routes legitimately receive utm_* on cross-origin POSTs in
- *      some flows).
+ *      one canonical URL. The query string is kept as it is: `?colour=`
+ *      is real UI state, and `utm_*` tags are read by Store Analytics and
+ *      Google Analytics on the page itself. Stripping them (as this once
+ *      did) cost every email click a redirect and lost its campaign tags;
+ *      duplicate content is handled by each page's
+ *      `<link rel="canonical">`, which points at the bare `/shop/[slug]`.
  */
 import { NextResponse, type NextRequest } from 'next/server';
 
@@ -59,19 +55,6 @@ async function verifyAdmin(request: NextRequest): Promise<boolean> {
   return timingSafeEqual(expected, value);
 }
 
-/** Walk the URL searchParams and drop any `utm_*` keys. Returns the new
- *  URL when at least one was removed; null when there's nothing to do. */
-function stripUtmParams(url: URL): URL | null {
-  const toRemove: string[] = [];
-  for (const key of url.searchParams.keys()) {
-    if (key.toLowerCase().startsWith('utm_')) toRemove.push(key);
-  }
-  if (toRemove.length === 0) return null;
-  const next = new URL(url.toString());
-  for (const k of toRemove) next.searchParams.delete(k);
-  return next;
-}
-
 /** Lower-case the path portion of `/shop/<...>` URLs. Returns the new
  *  URL when the path actually had any uppercase chars; null otherwise. */
 function lowerCaseShopPath(url: URL): URL | null {
@@ -91,10 +74,6 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
   //    admin / API are handled separately below).
   // ------------------------------------------------------------------
   if (pathname.startsWith('/shop')) {
-    const stripped = stripUtmParams(request.nextUrl);
-    if (stripped) {
-      return NextResponse.redirect(stripped, { status: 308 });
-    }
     const lowered = lowerCaseShopPath(request.nextUrl);
     if (lowered) {
       return NextResponse.redirect(lowered, { status: 308 });

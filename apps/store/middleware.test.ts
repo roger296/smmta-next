@@ -1,7 +1,7 @@
 /**
  * Unit tests for the Edge middleware. Covers:
  *   - 308 redirect on mixed-case `/shop/...` paths to lowercase
- *   - 308 redirect stripping `?utm_*` params
+ *   - `?utm_*` campaign tags are kept (no redirect)
  *   - `?colour=` is preserved (page UI state, not an SEO duplicate)
  *   - non-`/shop` paths fall through to the admin gating logic
  *   - admin gating still issues 401 / login redirects as before
@@ -33,18 +33,21 @@ describe('SEO canonicalisation', () => {
     expect(res.headers.get('location')).toBe('https://filament.shop/shop/aurora');
   });
 
-  it('308-strips utm_* params from /shop URLs', async () => {
+  it('keeps utm_* campaign tags on /shop URLs — no redirect', async () => {
     const { middleware } = await import('./middleware');
     const res = await middleware(
-      makeRequest(
-        'https://filament.shop/shop/aurora?utm_source=newsletter&utm_medium=email&colour=Smoke',
-      ),
+      makeRequest('https://filament.shop/shop/aurora?utm_source=newsletter&utm_medium=email&colour=Smoke'),
     );
+    expect(res.status).toBe(200);
+  });
+
+  it('lower-cases a mixed-case path and keeps its query, tags included', async () => {
+    const { middleware } = await import('./middleware');
+    const res = await middleware(makeRequest('https://filament.shop/shop/Aurora?utm_source=newsletter&colour=Smoke'));
     expect(res.status).toBe(308);
     const loc = res.headers.get('location') ?? '';
-    expect(loc).not.toContain('utm_source');
-    expect(loc).not.toContain('utm_medium');
-    // colour= is a real UI state — it must survive.
+    expect(loc).toContain('/shop/aurora');
+    expect(loc).toContain('utm_source=newsletter');
     expect(loc).toContain('colour=Smoke');
   });
 

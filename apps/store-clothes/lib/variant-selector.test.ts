@@ -74,6 +74,11 @@ describe('initialSelection', () => {
     expect(initialSelection(axes, variants, { size: 'm', colour: 'RED' })).toEqual({ size: 'M', colour: 'Red' });
   });
 
+  it('ignores a value no variant has, and opens on one in stock', () => {
+    expect(initialSelection(axes, variants, { colour: 'Black' })).toEqual({ size: 'M', colour: 'Red' });
+    expect(initialSelection(axes, variants, { colour: 'Blue', size: 'XXL' })).toEqual({ size: 'L', colour: 'Blue' });
+  });
+
   it('keeps a full selection from the address as it is', () => {
     expect(initialSelection(axes, variants, { size: 'S', colour: 'Red' })).toEqual({ size: 'S', colour: 'Red' });
   });
