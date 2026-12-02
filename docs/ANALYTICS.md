@@ -72,6 +72,37 @@ browser ──sendBeacon──▶ shop  POST /api/collect      (adds IP + browse
 Events in the same moment go in one request, page view first, so the visit's
 source is known before the product view on that page.
 
+## In the admin
+
+**Analytics** (`/analytics`, sidebar; hide with `VITE_HIDDEN_SECTIONS=analytics`):
+shop filter, date range (Today / 7 / 30 / 90 days or any dates), and
+
+- totals: visitors, page views, product views, added to basket, orders (and
+  the share of visitors who ordered), sales ex VAT;
+- day-by-day chart and the device split;
+- where visits came from (source → visitors, baskets, orders, sales) and the
+  top other sites;
+- email campaigns (visitors, baskets, orders, sales; links to the campaign);
+- products (views, viewers, added to basket, basket rate, orders, units,
+  sales) and pages.
+
+**Orders and sales** in the totals are every non-cancelled order the shop
+took in the range (`customer_orders.sales_channel_id`), tracked or not, plus
+any order a tracked visit led to. Per source / campaign / product, only
+orders a tracked visit led to count (the purchase event on the confirmation
+page). Sales are ex VAT everywhere, like the email reports.
+
+**Messaging → a campaign → "What happened next"** (sending / sent email
+campaigns): delivered → clicked → visited the shop → viewed a product →
+added to basket → ordered, each as a share of the step it follows, sales,
+and the same by product. Products the email featured (its ProductGrid) are
+listed first, marked "in the email", even when nobody looked.
+
+API (signed-in admin; the Claude connector reaches them too):
+`GET /api/v1/analytics/shops`, `/overview`, `/pages`, `/products`,
+`/sources` (each takes `from` / `to` UK dates or `days`, `channel`, and
+`limit` where it lists) and `/analytics/campaigns/:id`.
+
 ## Switches
 
 - `STORE_SITE_STATS_DISABLED=true` on a shop turns it off (the tracker sends
@@ -81,5 +112,6 @@ source is known before the product view on that page.
 
 ## Code
 
-- API: `apps/api/src/modules/analytics/` — `classify.ts` (pure), `collect.service.ts`, `collect.routes.ts`. Tables in `apps/api/src/db/schema/analytics.ts`, migration 0058.
+- API: `apps/api/src/modules/analytics/` — `classify.ts` (pure), `collect.service.ts`, `collect.routes.ts`, `reports.service.ts`, `analytics-admin.routes.ts`. Tables in `apps/api/src/db/schema/analytics.ts`, migration 0058.
+- Admin: `apps/web/src/routes/_authed/analytics/index.tsx`, `apps/web/src/features/analytics/` (`api.ts`, `campaign-funnel.tsx`).
 - Shops (same files in both): `lib/site-stats.ts`, `components/site-stats.tsx`, `app/api/collect/route.ts`, `lib/client-ip.ts`.
