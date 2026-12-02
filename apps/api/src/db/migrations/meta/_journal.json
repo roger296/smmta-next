@@ -407,6 +407,13 @@
       "when": 1796042649936,
       "tag": "0057_oauth_connector",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796197375848,
+      "tag": "0058_site_stats",
+      "breakpoints": true
     }
   ]
 }

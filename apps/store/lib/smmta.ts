@@ -431,6 +431,18 @@ export async function notifyMe(
   );
 }
 
+/** POST /storefront/events — Store Analytics events (app/api/collect). */
+export async function postSiteEvents(input: {
+  ip: string;
+  userAgent: string;
+  events: Array<Record<string, unknown>>;
+}): Promise<void> {
+  const { status, rawBody } = await smmtaPost<{ kept: number }>('storefront/events', input, {
+    signal: AbortSignal.timeout(3_000),
+  });
+  if (status !== 202) throw new SmmtaApiError(`site events failed (${status})`, status, rawBody);
+}
+
 /** DELETE /storefront/reservations/:id — idempotent. 204 on success, 404
  *  for an unknown id. */
 export async function releaseReservation(

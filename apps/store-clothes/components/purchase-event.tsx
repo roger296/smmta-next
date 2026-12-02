@@ -13,6 +13,7 @@
  *     the order is marked as reported in this browser the moment it is sent.
  */
 import { useEffect } from 'react';
+import { trackSiteAction } from '@/components/site-stats';
 import {
   claimPurchase,
   gaEvent,
@@ -26,6 +27,8 @@ const GIVE_UP_MS = 10_000;
 
 export function PurchaseEvent({ orderId, order }: { orderId: string; order: OrderForAnalytics }) {
   useEffect(() => {
+    // Store Analytics: links this visit to the order (the API counts it once).
+    trackSiteAction('purchase', { orderId });
     let done = false;
     /** True when there is nothing left to do: sent, already counted, or stopped. */
     const attempt = (): boolean => {

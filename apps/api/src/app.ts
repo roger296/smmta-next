@@ -30,6 +30,7 @@ import {
   storefrontWriteRoutes,
 } from './modules/storefront/storefront.routes.js';
 import { notifyMeRoutes } from './modules/storefront/notify-me.routes.js';
+import { analyticsCollectRoutes } from './modules/analytics/collect.routes.js';
 import { emailPublicRoutes } from './modules/email/public/public.routes.js';
 import { emailCartLinkRoutes } from './modules/email/public/cart-link.routes.js';
 import { emailMcpRoutes } from './modules/email/mcp/server.js';
@@ -187,6 +188,7 @@ export async function buildApp() {
 
   // Storefront: notify-me when back in stock.
   await app.register(notifyMeRoutes, { prefix: '/api/v1' });
+  await app.register(analyticsCollectRoutes, { prefix: '/api/v1' });
 
   // Storefront: customer identity (guest capture, provider resolution) + consent
   // (Prompt 3). Gated by the storefront api-key.
