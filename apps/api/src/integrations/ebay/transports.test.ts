@@ -216,3 +216,18 @@ describe('GraphqlTransport', () => {
     expect(f.calls()).toBe(1);
   });
 });
+
+describe('bug bash: a reply lost mid-body', () => {
+  it('a change whose 2xx body cannot be read is an unknown outcome; a read is retried', async () => {
+    const broken = () => {
+      const res = new Response('{"listingId":', { status: 200 });
+      Object.defineProperty(res, 'text', { value: () => Promise.reject(new TypeError('terminated')) });
+      return res;
+    };
+    const post = new RestTransport({ env: 'sandbox', tokens: tokens(), fetchImpl: scripted(broken()).fn, sleep: noSleep });
+    await expect(post.request({ api: 'inventory', method: 'POST', path: '/offer/1/publish', ctx })).rejects.toBeInstanceOf(EbayAmbiguousError);
+    const get = scripted(broken(), json(200, { ok: true }));
+    const t = new RestTransport({ env: 'sandbox', tokens: tokens(), fetchImpl: get.fn, sleep: noSleep });
+    await expect(t.request({ api: 'inventory', method: 'GET', path: '/offer/1', ctx })).resolves.toMatchObject({ body: { ok: true } });
+  });
+});

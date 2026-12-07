@@ -182,7 +182,18 @@ export class RestTransport {
         throw new EbayHttpError(req.api, res.status, await readErrors(res));
       }
 
-      const text = await res.text();
+      let text: string;
+      try {
+        text = await res.text();
+      } catch {
+        // The connection dropped after eBay's 2xx: a read can be asked again;
+        // a change may have happened.
+        if (repeatable && retries < this.maxRetries) {
+          await this.sleep(this.backoffMs(retries++));
+          continue;
+        }
+        throw new EbayAmbiguousError(req.api, 'network', `eBay ${req.api} API: the reply was lost after a 2xx; outcome unknown`);
+      }
       if (!text) return { status: res.status, body: null, headers: res.headers };
       try {
         return { status: res.status, body: JSON.parse(text) as T, headers: res.headers };
