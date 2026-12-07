@@ -11,3 +11,6 @@ Improvements noticed during the build and deliberately not built (runbook D11, d
 - A "Convert to one listing" action for a group whose members are listed singly: end the singles and list the group as variations, keeping the old item numbers in a note (section 5).
 - Show variants held back from a group listing (unmapped size, price outside the rules) in the Not ready list with their reasons (section 5).
 
+
+- Stock pushes make one `bulkUpdatePriceQuantity` call per listing (so each call's sync-log row is one listing's). For many changed single listings, batching up to 25 SKUs across listings would cut calls by up to 25 times; the daily limit is far from reached today (section 11 load test: 50 changed listings, 50 calls).
+- The full evaluate pass took about 51 s for 100,000 products. If the catalogue grows past a few hundred thousand, run the nightly full pass in pages across the hour (section 11).

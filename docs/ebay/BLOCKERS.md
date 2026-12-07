@@ -43,3 +43,25 @@ One entry per item the unattended build could not resolve: id, section, what was
 - **Found:** the Fulfillment API takes `shippingCarrierCode` from the Trading API's ShippingCarrierCodeType (GeteBayDetails, ShippingCarrierDetails), which is not among the downloaded references. Its create request has no field for a carrier's name.
 - **Done instead:** the courier map (Connection screen → Couriers; channel setting `carrierMap`) is seeded with Royal Mail → `RoyalMail`, Parcelforce → `Parcelforce`, DPD / DPD UK → `DPD`, Evri / Hermes → `Hermes`, DHL, UPS, Yodel, FedEx. An unmapped courier is sent as `Other` and the courier's name goes in an order note, not to eBay. Marked UNVERIFIED in `apps/api/src/modules/ebay/carriers.ts`.
 - **Roger:** during the sandbox check, compare the map with GeteBayDetails for EBAY_GB (in particular whether Evri has its own code now) and correct it on the Connection screen.
+
+## B-11.1 No eBay credentials: the sandbox smoke test has not been run (section 11, decision B27)
+- **Found:** the session had no `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_RU_NAME` or `EBAY_SANDBOX_REFRESH_TOKEN`, so every test ran against the in-memory fake.
+- **Done instead:** `apps/api/scripts/ebay/sandbox-smoke.ts` is written and typechecked. It refuses anything but `EBAY_ENV=sandbox`, and without the keys it prints `SKIPPED` and calls nothing. It mints a token from the refresh token, reads the seller's policies, makes a location, then creates, publishes, re-quantifies, reads back and withdraws one test listing. It prints each reply's shape beside our types. The fake-backed end to end (`scripts/ebay/e2e-fake.ts`) passes all 13 steps.
+- **Roger:** create a sandbox keyset and a sandbox seller with business policies, get a sandbox refresh token (Connect to eBay with `EBAY_ENV=sandbox`, or the developer portal's user token tool), then run:
+  `EBAY_ENV=sandbox EBAY_CLIENT_ID=… EBAY_CLIENT_SECRET=… EBAY_RU_NAME=… EBAY_SANDBOX_REFRESH_TOKEN=… npx tsx apps/api/scripts/ebay/sandbox-smoke.ts`
+  Compare the printed shapes with the fields marked `// UNVERIFIED` (B-1.1, B-8.1). Cancellations cannot be tried in the sandbox (B-0.2).
+
+## B-11.2 Review findings not fixed in the unattended build (section 11 bug bash)
+Three independent reviews of the whole branch found these. Each is real or possible, but either a decision already logged says otherwise or the fix needs a judgement. Each line says what is needed.
+- **Revocation revokes every account.** `channel_accounts.external_user_id` is never filled, so any AUTHORIZATION_REVOCATION notice revokes and pauses every connected account (the logged "safe side"). With one seller account this is right; before connecting a second, fill `external_user_id` at connect time (IDEAS).
+- **Subscriptions after a webhook address change.** Set-up treats a topic as subscribed if any subscription exists, whatever its destination. **Roger:** if `EBAY_WEBHOOK_PUBLIC_URL` ever changes, delete the old subscriptions in eBay (or ask for the set-up to update them) before pressing Set up notifications. Also confirm in the sandbox that AUTHORIZATION_REVOCATION subscribes with the seller token (it may need the application token).
+- **A live listing that becomes Not ready stays up** with its old content (logged decision, section 4), e.g. a weight edited above the top band keeps the old postage. **Roger:** decide whether such a listing should be withdrawn instead.
+- **Group listings: a publish with an unknown outcome followed by an end** is not checked against eBay (the single-listing case is fixed). Rare; the nightly drift check shows it as `missing`/`ended`.
+- **A product moving between groups** can stay out of its new group's listing until another member of its old group is evaluated, and never if its old group listing has ended. **Roger:** after moving a product between groups, press Check now (or List now on the product).
+- **A colour already placed in a split part** can push that part over 250 variations; eBay refuses it and the listing shows Error.
+- **Duplicate SKUs differing only by spaces** ("ABC" and "ABC ") are not flagged; tidy stock codes with trailing spaces.
+- **A category exclude on a parent beats an include on its subcategory** (both checked at the "category" level). Decide whether a subcategory should count as more specific.
+- **Variants dropped from a group listing** (unmapped size, failed check) are not shown in Not ready (IDEAS has the follow-up).
+- **The order poll's watermark advances past failed imports** (logged decision, section 7): a failing order is retried within the 30-minute overlap, then waits in Order errors for Retry.
+- **A second eBay site on the same seller account**: the poll checks links against the polling channel only, and only the first channel records its last clean poll. Before adding a second site, make the poll account-wide.
+- **A failure after an order is saved** (allocation, hold or notes throwing) leaves it imported but unallocated; the retry sees the link and stops. Look at Order errors and the order if an import error is followed by a resolved retry.
