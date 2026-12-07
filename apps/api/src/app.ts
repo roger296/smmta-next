@@ -66,6 +66,7 @@ import { approvalRoutes } from './modules/approval/approval.routes.js';
 import { subscriptionRoutes, subscriptionAdminRoutes } from './modules/subscriptions/subscription.routes.js';
 import { healthRoutes } from './modules/health/health.routes.js';
 import { digestRoutes } from './modules/digest/digest.routes.js';
+import { ebayPublicRoutes, ebayRoutes } from './modules/ebay/ebay.routes.js';
 
 import { installApiExtensions } from './shared/extensions/load.js';
 
@@ -257,6 +258,11 @@ export async function buildApp() {
 
   // Admin digest (Prompt 15): the operator cockpit on demand. JWT-gated.
   await app.register(digestRoutes, { prefix: '/api/v1' });
+
+  // eBay integration (docs/ebay/SPEC.md): admin routes (JWT), and the public
+  // consent callback eBay sends the browser to, outside /api/v1.
+  await app.register(ebayRoutes, { prefix: '/api/v1' });
+  await app.register(ebayPublicRoutes, { prefix: '/api' });
 
   // A deployment's own additions (apps/api/src/extensions). None upstream.
   await installApiExtensions(app);

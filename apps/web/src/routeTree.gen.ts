@@ -67,6 +67,7 @@ import { Route as AuthedMessagingContactsIndexRouteImport } from './routes/_auth
 import { Route as AuthedMessagingCampaignsIndexRouteImport } from './routes/_authed/messaging/campaigns/index'
 import { Route as AuthedMessagingAutomationsIndexRouteImport } from './routes/_authed/messaging/automations/index'
 import { Route as AuthedMessagingAudiencesIndexRouteImport } from './routes/_authed/messaging/audiences/index'
+import { Route as AuthedIntegrationsEbayIndexRouteImport } from './routes/_authed/integrations/ebay/index'
 import { Route as AuthedXExtPageRouteImport } from './routes/_authed/x/$ext.$page'
 import { Route as AuthedMessagingContactsIdRouteImport } from './routes/_authed/messaging/contacts/$id'
 import { Route as AuthedMessagingCampaignsIdRouteImport } from './routes/_authed/messaging/campaigns/$id'
@@ -376,6 +377,12 @@ const AuthedMessagingAudiencesIndexRoute =
     path: '/audiences/',
     getParentRoute: () => AuthedMessagingRouteRoute,
   } as any)
+const AuthedIntegrationsEbayIndexRoute =
+  AuthedIntegrationsEbayIndexRouteImport.update({
+    id: '/integrations/ebay/',
+    path: '/integrations/ebay/',
+    getParentRoute: () => AuthedRouteRoute,
+  } as any)
 const AuthedXExtPageRoute = AuthedXExtPageRouteImport.update({
   id: '/x/$ext/$page',
   path: '/x/$ext/$page',
@@ -446,6 +453,7 @@ export interface FileRoutesByFullPath {
   '/messaging/campaigns/$id': typeof AuthedMessagingCampaignsIdRoute
   '/messaging/contacts/$id': typeof AuthedMessagingContactsIdRoute
   '/x/$ext/$page': typeof AuthedXExtPageRoute
+  '/integrations/ebay/': typeof AuthedIntegrationsEbayIndexRoute
   '/messaging/audiences/': typeof AuthedMessagingAudiencesIndexRoute
   '/messaging/automations/': typeof AuthedMessagingAutomationsIndexRoute
   '/messaging/campaigns/': typeof AuthedMessagingCampaignsIndexRoute
@@ -507,6 +515,7 @@ export interface FileRoutesByTo {
   '/messaging/campaigns/$id': typeof AuthedMessagingCampaignsIdRoute
   '/messaging/contacts/$id': typeof AuthedMessagingContactsIdRoute
   '/x/$ext/$page': typeof AuthedXExtPageRoute
+  '/integrations/ebay': typeof AuthedIntegrationsEbayIndexRoute
   '/messaging/audiences': typeof AuthedMessagingAudiencesIndexRoute
   '/messaging/automations': typeof AuthedMessagingAutomationsIndexRoute
   '/messaging/campaigns': typeof AuthedMessagingCampaignsIndexRoute
@@ -571,6 +580,7 @@ export interface FileRoutesById {
   '/_authed/messaging/campaigns/$id': typeof AuthedMessagingCampaignsIdRoute
   '/_authed/messaging/contacts/$id': typeof AuthedMessagingContactsIdRoute
   '/_authed/x/$ext/$page': typeof AuthedXExtPageRoute
+  '/_authed/integrations/ebay/': typeof AuthedIntegrationsEbayIndexRoute
   '/_authed/messaging/audiences/': typeof AuthedMessagingAudiencesIndexRoute
   '/_authed/messaging/automations/': typeof AuthedMessagingAutomationsIndexRoute
   '/_authed/messaging/campaigns/': typeof AuthedMessagingCampaignsIndexRoute
@@ -635,6 +645,7 @@ export interface FileRouteTypes {
     | '/messaging/campaigns/$id'
     | '/messaging/contacts/$id'
     | '/x/$ext/$page'
+    | '/integrations/ebay/'
     | '/messaging/audiences/'
     | '/messaging/automations/'
     | '/messaging/campaigns/'
@@ -696,6 +707,7 @@ export interface FileRouteTypes {
     | '/messaging/campaigns/$id'
     | '/messaging/contacts/$id'
     | '/x/$ext/$page'
+    | '/integrations/ebay'
     | '/messaging/audiences'
     | '/messaging/automations'
     | '/messaging/campaigns'
@@ -759,6 +771,7 @@ export interface FileRouteTypes {
     | '/_authed/messaging/campaigns/$id'
     | '/_authed/messaging/contacts/$id'
     | '/_authed/x/$ext/$page'
+    | '/_authed/integrations/ebay/'
     | '/_authed/messaging/audiences/'
     | '/_authed/messaging/automations/'
     | '/_authed/messaging/campaigns/'
@@ -1183,6 +1196,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedMessagingAudiencesIndexRouteImport
       parentRoute: typeof AuthedMessagingRouteRoute
     }
+    '/_authed/integrations/ebay/': {
+      id: '/_authed/integrations/ebay/'
+      path: '/integrations/ebay'
+      fullPath: '/integrations/ebay/'
+      preLoaderRoute: typeof AuthedIntegrationsEbayIndexRouteImport
+      parentRoute: typeof AuthedRouteRoute
+    }
     '/_authed/x/$ext/$page': {
       id: '/_authed/x/$ext/$page'
       path: '/x/$ext/$page'
@@ -1289,6 +1309,7 @@ interface AuthedRouteRouteChildren {
   AuthedSupplierOrdersIndexRoute: typeof AuthedSupplierOrdersIndexRoute
   AuthedSuppliersIndexRoute: typeof AuthedSuppliersIndexRoute
   AuthedXExtPageRoute: typeof AuthedXExtPageRoute
+  AuthedIntegrationsEbayIndexRoute: typeof AuthedIntegrationsEbayIndexRoute
 }
 
 const AuthedRouteRouteChildren: AuthedRouteRouteChildren = {
@@ -1339,6 +1360,7 @@ const AuthedRouteRouteChildren: AuthedRouteRouteChildren = {
   AuthedSupplierOrdersIndexRoute: AuthedSupplierOrdersIndexRoute,
   AuthedSuppliersIndexRoute: AuthedSuppliersIndexRoute,
   AuthedXExtPageRoute: AuthedXExtPageRoute,
+  AuthedIntegrationsEbayIndexRoute: AuthedIntegrationsEbayIndexRoute,
 }
 
 const AuthedRouteRouteWithChildren = AuthedRouteRoute._addFileChildren(

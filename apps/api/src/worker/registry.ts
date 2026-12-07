@@ -14,6 +14,7 @@
  */
 import type { DomainEventType } from '../shared/events/types.js';
 import { EMAIL_SCHEDULED_JOBS } from '../modules/email/jobs/schedule.js';
+import { EBAY_SCHEDULED_JOBS } from '../modules/ebay/jobs/schedule.js';
 
 // ---- Event-driven handler queues (§12.3 "Event-driven handlers") ----
 export const HANDLER_QUEUES = [
@@ -126,6 +127,8 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
   { name: 'analytics-nightly', cron: '30 1 * * *', tz: 'Europe/London', description: 'Nightly 01:30 UK: Store Analytics daily totals, old salts and 13-month-old events deleted' },
   // Email system (modules/email/jobs/schedule.ts).
   ...EMAIL_SCHEDULED_JOBS,
+  // eBay integration (modules/ebay/jobs/schedule.ts).
+  ...EBAY_SCHEDULED_JOBS,
 ];
 
 // ---- Retry / dead-letter policy (§12.3) ----

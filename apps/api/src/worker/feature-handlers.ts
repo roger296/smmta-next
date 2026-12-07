@@ -33,9 +33,11 @@ import { getEnv } from '../config/env.js';
 import { getSingletonCompanyId } from '../shared/auth/company.js';
 import { installEmailHandlers } from '../modules/email/jobs/handlers.js';
 import { runNightly } from '../modules/analytics/nightly.service.js';
+import { installEbayHandlers } from '../modules/ebay/jobs/handlers.js';
 
 export function installFeatureHandlers(logger: Logger): void {
   installEmailHandlers(logger);
+  installEbayHandlers(logger);
   const interest = new InterestFlagService();
   const preorders = new PreorderService();
   const compose = new ComposeService();

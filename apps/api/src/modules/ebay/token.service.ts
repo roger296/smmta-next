@@ -26,20 +26,26 @@ import { recordCall } from './sync-log.js';
 /** Refresh this long before the access token expires. */
 export const REFRESH_MARGIN_MS = 5 * 60_000;
 
+/** A refresh that finished this recently also answers callers that arrive just after it. */
+const JOIN_WINDOW_MS = 5_000;
+
 export class EbayTokenService implements EbayTokenProvider {
   private readonly inflight = new Map<string, Promise<string>>();
+  private readonly recent = new Map<string, { token: string; at: number }>();
 
   async getAccessToken(accountId: string): Promise<string> {
     const account = await this.load(accountId);
     if (account.accessTokenEnc && account.accessTokenExpiresAt && account.accessTokenExpiresAt.getTime() - REFRESH_MARGIN_MS > Date.now()) {
       return decrypt(account.accessTokenEnc);
     }
-    return this.refreshShared(accountId);
+    return this.refreshShared(accountId, true);
   }
 
   async forceRefresh(accountId: string): Promise<string> {
-    await this.load(accountId);
-    return this.refreshShared(accountId);
+    // No await before joining: concurrent callers must all land on one refresh.
+    // A forced refresh follows a 401, so it never reuses a refresh that has
+    // already finished: that token may be the one eBay just refused.
+    return this.refreshShared(accountId, false);
   }
 
   /** Store a fresh grant from the consent callback. */
@@ -72,10 +78,17 @@ export class EbayTokenService implements EbayTokenProvider {
     return account;
   }
 
-  private refreshShared(accountId: string): Promise<string> {
+  private refreshShared(accountId: string, reuseRecent: boolean): Promise<string> {
     const running = this.inflight.get(accountId);
     if (running) return running;
-    const p = this.refresh(accountId).finally(() => this.inflight.delete(accountId));
+    const recent = this.recent.get(accountId);
+    if (reuseRecent && recent && Date.now() - recent.at < JOIN_WINDOW_MS) return Promise.resolve(recent.token);
+    const p = this.refresh(accountId)
+      .then((token) => {
+        this.recent.set(accountId, { token, at: Date.now() });
+        return token;
+      })
+      .finally(() => this.inflight.delete(accountId));
     this.inflight.set(accountId, p);
     return p;
   }

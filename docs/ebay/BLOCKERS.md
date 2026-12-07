@@ -13,3 +13,8 @@ One entry per item the unattended build could not resolve: id, section, what was
 - **Done instead:** the client targets `graphql.ebay.com` / `graphql.sandbox.ebay.com` (marked `// UNVERIFIED`). Decision B26 applies: any schema or transport error on approve, decline or create holds the order and alerts.
 - **Roger:** confirm the GraphQL host, and expect to test cancellations only in production during the pilot (with `EBAY_CANCEL_AUTO_APPROVE=false`).
 
+## B-1.1 Postage service code and a few eBay details not confirmed (section 1)
+- **Attempted:** finding eBay's domestic shipping service codes, the "no offers for this SKU" error id, and the 429 reset header in the downloaded OpenAPI documents.
+- **Done instead:** the site profile defaults the service code to `UK_OtherCourier`, editable per channel (`settings.shippingServiceCode`); the client can list the valid codes from the Metadata API (`getShippingServices`). `getOffers` treats error 25713 as "no offers", and the rate-limit reset is read from `Retry-After`, else a 60-second pause. Each is marked `// UNVERIFIED`.
+- **Roger:** during the sandbox check, open Integrations → eBay and confirm the service code against eBay's list for the site; the sandbox smoke script (section 11) checks the rest.
+

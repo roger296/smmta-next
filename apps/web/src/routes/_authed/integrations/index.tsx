@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Store, FileUp, Layers } from 'lucide-react';
+import { Store, FileUp, Layers, ShoppingBag } from 'lucide-react';
 
 export const Route = createFileRoute('/_authed/integrations/')({
   component: IntegrationsIndexPage,
@@ -16,6 +16,15 @@ function IntegrationsIndexPage() {
         </p>
       </div>
       <div className="grid gap-4 md:grid-cols-3">
+        <Link to="/integrations/ebay" className="block">
+          <Card className="h-full transition-shadow hover:shadow-md">
+            <CardHeader>
+              <ShoppingBag className="h-8 w-8 text-[var(--color-muted-foreground)]" aria-hidden />
+              <CardTitle>eBay</CardTitle>
+              <CardDescription>Listings, stock, orders and tracking</CardDescription>
+            </CardHeader>
+          </Card>
+        </Link>
         <Link to="/integrations/marketplace" className="block">
           <Card className="h-full transition-shadow hover:shadow-md">
             <CardHeader>

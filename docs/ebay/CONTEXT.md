@@ -631,6 +631,12 @@ baseline was taken with `turbo run typecheck lint:ts test ... --continue`:
   `SpendCapExceededError`.
 - No test is skipped today.
 
+Two more pieces of test-database state leak between runs on the same day and are cleared before
+each gate in this build (they are environment hygiene, not code changes): today's rows in
+`llm_log` (the OpenRouter spend cap) and the `email_rate_limit` token buckets, which tests drive
+with a frozen clock so they never refill (`sms.test.ts` fails on the second run otherwise).
+Turbo also passes no `JWT_SECRET` to tests, so tests that encrypt set `ENCRYPTION_KEY` themselves.
+
 Because `npm run gate` exits on the baseline typecheck failure, each section's gate is judged by
 running the same three workspaces with `--continue` and comparing against this list.
 
