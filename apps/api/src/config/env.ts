@@ -24,6 +24,28 @@ const envBool = (defaultValue: boolean) =>
  *  variable through as "", which must mean "off", not a failed boot. */
 const sendModeSchema = z.preprocess((v) => (v === '' ? undefined : v), z.enum(['sandbox', 'allowlist', 'live']).optional());
 
+
+/** A strict boolean for the eBay switches: the same spellings as envBool, but
+ *  an unrecognised value fails the boot instead of quietly meaning the
+ *  default, so a typo can never leave a switch in an unexpected state. */
+const strictEnvBool = (defaultValue: boolean) =>
+  z
+    .union([z.boolean(), z.string()])
+    .default(defaultValue)
+    .transform((v, ctx) => {
+      if (typeof v === 'boolean') return v;
+      const s = v.trim().toLowerCase();
+      if (s === '') return defaultValue;
+      if (['false', '0', 'no', 'off'].includes(s)) return false;
+      if (['true', '1', 'yes', 'on'].includes(s)) return true;
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `expected true or false, got "${v}"` });
+      return z.NEVER;
+    });
+
+/** Empty counts as unset (compose passes unset variables through as ""). */
+const emptyAsUnset = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), schema);
+
 const envSchema = z.object({
   // Server
   // Default API port. The storefront (Prompt 7) takes :3000, so the API
@@ -247,7 +269,36 @@ const envSchema = z.object({
    *  storefront knows the order: STORE_BASE_URL first, then this. It checks
    *  the same STORE_INTERNAL_API_KEY. Empty skips it. */
   CLOTHES_STORE_INTERNAL_URL: z.string().default(''),
+
+  // eBay integration (docs/ebay/SPEC.md). Everything ships OFF. Only a person
+  // sets EBAY_ENV=production or EBAY_LISTING_MODE=live.
+  /** Which eBay the client talks to. */
+  EBAY_ENV: emptyAsUnset(z.enum(['sandbox', 'production']).default('sandbox')),
+  /** Unset: the listing jobs refuse to run. dry-run: everything except the
+   *  call, which is logged. live: real listings. */
+  EBAY_LISTING_MODE: emptyAsUnset(z.enum(['dry-run', 'live']).optional()),
+  EBAY_STOCK_PUSH_ENABLED: strictEnvBool(false),
+  EBAY_ORDER_IMPORT_ENABLED: strictEnvBool(false),
+  EBAY_FULFILMENT_PUSH_ENABLED: strictEnvBool(false),
+  EBAY_CANCEL_AUTO_APPROVE: strictEnvBool(false),
+  /** The keyset's App ID, Cert ID and redirect URL name (RuName). Empty
+   *  client ID: the in-memory fake is used and nothing reaches eBay. */
+  EBAY_CLIENT_ID: z.string().default(''),
+  EBAY_CLIENT_SECRET: z.string().default(''),
+  EBAY_RU_NAME: z.string().default(''),
+  /** Only for scripts/ebay/sandbox-smoke.ts: a sandbox seller's refresh token. */
+  EBAY_SANDBOX_REFRESH_TOKEN: z.string().default(''),
+  /** The token typed into eBay's notification settings; part of the challenge reply. */
+  EBAY_VERIFICATION_TOKEN: z.string().default(''),
+  /** Public address of POST /api/webhooks/ebay, exactly as registered with eBay. */
+  EBAY_WEBHOOK_PUBLIC_URL: z.string().default(''),
+  /** Who is told when the integration needs a person. Empty = SUPPLIER_ORDER_ALERT_EMAIL. */
+  EBAY_ALERT_EMAIL: z.string().default(''),
+  /** How long an eBay buyer's record is kept after an account-deletion notice,
+   *  counted from their newest order (tax records). Six years by default. */
+  EBAY_DELETION_RETENTION_DAYS: z.coerce.number().int().positive().default(2190),
 });
+
 
 export type Env = z.infer<typeof envSchema>;
 
