@@ -33,6 +33,8 @@ export async function raiseAlert(input: RaiseAlertInput): Promise<{ id: string; 
             ${input.message}, ${input.entityType ?? null}, ${input.entityId ?? null}, ${input.details ? JSON.stringify(input.details) : null}::jsonb)
     ON CONFLICT (cause_key) WHERE resolved_at IS NULL
     DO UPDATE SET count = ebay_alerts.count + 1, last_raised_at = now(), message = EXCLUDED.message,
+                  severity = CASE WHEN EXCLUDED.severity = 'urgent' OR ebay_alerts.severity = 'urgent' THEN 'urgent'
+                                  WHEN EXCLUDED.severity = 'warning' OR ebay_alerts.severity = 'warning' THEN 'warning' ELSE 'info' END,
                   details = COALESCE(EXCLUDED.details, ebay_alerts.details), updated_at = now()
     RETURNING id, (xmax = 0) AS inserted
   `);
