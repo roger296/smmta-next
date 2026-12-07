@@ -16,7 +16,7 @@
  * an eBay error) gets an ebay_order_errors row; the job tries three times,
  * then alerts. Nothing is discarded.
  */
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { getDb } from '../../config/database.js';
 import { customerOrders, ebayListingItems, ebayOrderErrors, ebayOrderLinks, warehouses } from '../../db/schema/index.js';
 import { getSingletonCompanyId } from '../../shared/auth/company.js';
@@ -212,6 +212,15 @@ export async function importEbayOrder(channelId: string, ebayOrderId: string, op
             cancelState: mapped.cancelState,
             lastModifiedOnEbay: mapped.lastModified,
           });
+          // eBay lowered its own quantity for this sale: our record of what it
+          // shows does the same, and the SKU is marked so the next push sends
+          // our figure (a drop-ship SKU's target does not fall with the sale).
+          for (const r of resolved) {
+            await tx
+              .update(ebayListingItems)
+              .set({ lastPushedQty: sql`greatest(coalesce(${ebayListingItems.lastPushedQty}, 0) - ${r.line.quantity}, 0)`, pushRequestedAt: sql`coalesce(${ebayListingItems.pushRequestedAt}, now())` })
+              .where(and(eq(ebayListingItems.channelId, ch.channel.id), eq(ebayListingItems.sku, r.line.sku!), ne(ebayListingItems.state, 'removed')));
+          }
           // Paid on eBay: supplier orders for drop-ship lines, by the existing handler.
           await emitDomainEvent(tx, { companyId, eventType: 'order.paid', aggregateType: 'order', aggregateId: o.id, payload: { orderId: o.id, orderNumber: o.orderNumber, source: 'ebay' } });
           if (problems.length) {
