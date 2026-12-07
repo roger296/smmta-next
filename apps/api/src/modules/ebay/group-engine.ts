@@ -192,7 +192,8 @@ export function decideGroup(input: GroupInput, ctx: EngineContext, opts: { force
   const passing = candidates.filter((f) => opts.force || memberPassesRules(f, ctx, onThisGroup.has(f.productId)));
 
   if (!hasGroupListing) {
-    if (passing.length < 2) return { mode: 'singles', reason: passing.length === 1 ? 'one eligible member: listed singly' : 'no eligible member' };
+    if (!(group.attributeAxes ?? []).some(Boolean)) return { mode: 'singles', reason: 'the group has no variation axes: members are listed singly' };
+    if (passing.length === 0) return { mode: 'singles', reason: 'no member meets the rules' };
     if (members.some((m) => input.liveSingles.has(m.productId))) return { mode: 'singles', reason: 'members are already listed singly; not converted without a person' };
   }
 
@@ -238,6 +239,13 @@ export function decideGroup(input: GroupInput, ctx: EngineContext, opts: { force
     variants.push({ productId: f.productId, colour: attr(f, 'colour'), axisValues, content });
   }
 
+  // First listing: a group needs at least two variants that could go on it;
+  // with one, that product is listed singly.
+  // Members still on another listing (moving between groups) will join on a
+  // later pass, so they count towards that minimum instead of making the group
+  // list its other member singly in the meantime.
+  const movers = candidates.filter((f) => input.elsewhere.has(f.productId) && !onThisGroup.has(f.productId) && !input.liveSingles.has(f.productId)).length;
+  if (!hasGroupListing && variants.length + movers < 2) return { mode: 'singles', reason: 'one eligible member: listed singly' };
   const listedWanted = passing.length > 0 || liveGroup.length > 0;
   const existingHome = new Map<string, string>();
   for (const g of groupListings) for (const p of g.productIds) existingHome.set(p, g.splitKey);
@@ -277,7 +285,7 @@ export function decideGroup(input: GroupInput, ctx: EngineContext, opts: { force
     for (const [k, v] of Object.entries(map.defaultAspects)) if (v.length) shared[k] = [...v];
     const brands = [...new Set(vs.map((v) => v.content.inventoryItem.product?.brand).filter((b): b is string => !!b))];
     if (brands.length === 1) shared[aspectNames.find((n) => /^brand$/i.test(n)) ?? 'Brand'] = [brands[0]!];
-    const images = imageUrls([group.heroImageUrl, ...(group.galleryImageUrls ?? []), ...vs.flatMap((v) => v.content.inventoryItem.product?.imageUrls ?? [])], ctx.publicImageBase);
+    const images = imageUrls([group.heroImageUrl, ...(group.galleryImageUrls ?? []), ...sorted.flatMap((v) => v.content.inventoryItem.product?.imageUrls ?? [])], ctx.publicImageBase);
     const groupPayload: EbayInventoryItemGroup = {
       title,
       description,

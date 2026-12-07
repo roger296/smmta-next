@@ -12,6 +12,7 @@ import {
 } from '@/features/product-groups/use-product-groups';
 import { useToast } from '@/hooks/use-toast';
 import { ArrowLeft, Trash2 } from 'lucide-react';
+import { EbayGroupPanel } from '@/features/ebay/group-panel';
 
 export const Route = createFileRoute('/_authed/product-groups/$id')({
   component: ProductGroupDetailPage,
@@ -83,6 +84,8 @@ function ProductGroupDetailPage() {
           }
         }}
       />
+
+      <EbayGroupPanel groupId={data.id} />
 
       <ConfirmDialog
         open={confirmDelete}

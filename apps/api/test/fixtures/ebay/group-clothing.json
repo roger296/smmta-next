@@ -1,0 +1,22 @@
+{
+  "title": "Heavy Blend Hoodie",
+  "description": "<p>Heavy blend.</p>",
+  "imageUrls": [
+    "https://img.example.com/hero.jpg",
+    "https://img.example.com/3.jpg",
+    "https://img.example.com/1.jpg",
+    "https://img.example.com/2.jpg"
+  ],
+  "aspects": {
+    "Material": ["Cotton"],
+    "Brand": ["Gildan"]
+  },
+  "variantSKUs": ["H-3", "H-1", "H-2"],
+  "variesBy": {
+    "specifications": [
+      { "name": "Size", "values": ["M", "L", "XXL"] },
+      { "name": "Colour", "values": ["Black", "Navy"] }
+    ],
+    "aspectsImageVariesBy": ["Colour"]
+  }
+}

@@ -539,3 +539,22 @@ export const NOT_READY_LABELS: Record<string, string> = {
   margin: 'Margin',
   channel: 'eBay set-up',
 };
+
+// ---- Section 5: the group page's eBay panel ----------------------------------
+
+export interface GroupPanel {
+  listingMode: 'auto' | 'always' | 'never';
+  listings: Array<{ id: string; part: string | null; status: string; statusLabel: string; ebayListingId: string | null; ebayUrl: string | null; variations: number; quantity: number; notReadyReasons: string[]; lastError: string | null }>;
+}
+
+export function useGroupPanel(channelId: string | undefined, groupId: string) {
+  return useQuery({ queryKey: ['ebay', 'group', channelId, groupId], enabled: !!channelId, queryFn: () => apiFetch<GroupPanel>(`/ebay/channels/${channelId}/groups/${groupId}`) });
+}
+
+export function useSaveGroupMode(channelId: string, groupId: string) {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, 'auto' | 'always' | 'never'>({
+    mutationFn: (listingMode) => apiFetch(`/ebay/channels/${channelId}/groups/${groupId}/settings`, { method: 'PUT', body: { listingMode } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['ebay', 'group', channelId, groupId] }),
+  });
+}

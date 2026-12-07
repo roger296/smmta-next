@@ -14,12 +14,14 @@
  *   PUT    /products/:productId/settings  listing mode, quantity cap, stock buffer
  *   POST   /products/:productId/list-now  evaluate (rules not consulted) and publish at once
  *   POST   /products/:productId/end       set the mode to Never and end at once
+ *   GET    /groups/:groupId               the group page's eBay panel (mode, listings)
+ *   PUT    /groups/:groupId/settings      group-level listing mode
  */
 import type { FastifyInstance } from 'fastify';
 import { and, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../../config/database.js';
-import { ebayListingItems, ebayListings, productListingSettings, products } from '../../db/schema/index.js';
+import { ebayListingItems, ebayListings, productGroupChannels, productGroups, productListingSettings, products } from '../../db/schema/index.js';
 import { requireAuth } from '../../shared/middleware/auth.js';
 import { EbayChannelNotFoundError, loadEbayChannel } from './ebay-channels.js';
 import { evaluateChannel, evaluateProducts } from './evaluate.service.js';
@@ -277,5 +279,48 @@ export async function ebayListingRoutes(app: FastifyInstance): Promise<void> {
     const listing = await productListing(id, productId);
     if (!listing || listing.status !== 'queued') return { success: true, data: { outcome: listing?.status ?? 'not_listed' } };
     return { success: true, data: { outcome: await publishListing(listing.id) } };
+  });
+
+  // ---- The product group page's eBay panel -----------------------------------
+  const groupParams = z.object({ id: z.string().uuid(), groupId: z.string().uuid() });
+
+  app.get('/ebay/channels/:id/groups/:groupId', async (req) => {
+    const { id, groupId } = groupParams.parse(req.params);
+    const ch = await loadEbayChannel(id);
+    const db = getDb();
+    const [mode] = await db.select().from(productGroupChannels).where(and(eq(productGroupChannels.groupId, groupId), eq(productGroupChannels.channelId, id)));
+    const listings = await db.select().from(ebayListings).where(and(eq(ebayListings.channelId, id), eq(ebayListings.groupId, groupId), eq(ebayListings.kind, 'group'), isNull(ebayListings.deletedAt)));
+    const items = listings.length ? await db.select({ listingId: ebayListingItems.listingId, n: sql<number>`count(*)::int`, qty: sql<number>`coalesce(sum(${ebayListingItems.lastPushedQty}),0)::int` }).from(ebayListingItems).where(and(inArray(ebayListingItems.listingId, listings.map((l) => l.id)), sql`${ebayListingItems.state} <> 'removed'`)).groupBy(ebayListingItems.listingId) : [];
+    return {
+      success: true,
+      data: {
+        listingMode: mode?.listingMode ?? 'auto',
+        listings: listings.map((l) => ({
+          id: l.id,
+          part: l.splitKey || null,
+          status: l.status,
+          statusLabel: STATE_LABELS[l.status as ListingState],
+          ebayListingId: l.ebayListingId,
+          ebayUrl: l.ebayListingId ? `${ch.profile.viewItemUrlBase}${l.ebayListingId}` : null,
+          variations: Number(items.find((i) => i.listingId === l.id)?.n ?? 0),
+          quantity: Number(items.find((i) => i.listingId === l.id)?.qty ?? 0),
+          notReadyReasons: l.notReadyReasons,
+          lastError: l.lastError,
+        })),
+      },
+    };
+  });
+
+  app.put('/ebay/channels/:id/groups/:groupId/settings', async (req) => {
+    const { id, groupId } = groupParams.parse(req.params);
+    await loadEbayChannel(id);
+    const { listingMode } = z.object({ listingMode: z.enum(['auto', 'always', 'never']) }).parse(req.body);
+    const [g] = await getDb().select({ id: productGroups.id }).from(productGroups).where(eq(productGroups.id, groupId));
+    if (!g) throw new ScopeValidationError('Unknown product group');
+    await getDb()
+      .insert(productGroupChannels)
+      .values({ groupId, channelId: id, listingMode })
+      .onConflictDoUpdate({ target: [productGroupChannels.groupId, productGroupChannels.channelId], set: { listingMode, deletedAt: null, updatedAt: new Date() } });
+    return { success: true, data: { listingMode } };
   });
 }
