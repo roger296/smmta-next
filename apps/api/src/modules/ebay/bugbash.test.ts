@@ -262,3 +262,37 @@ describe('bug bash: cancellations', () => {
     expect(await getDb().select().from(stockItems).where(and(eq(stockItems.salesOrderId, orderId), eq(stockItems.status, 'ALLOCATED')))).toHaveLength(0);
   });
 });
+
+describe('bug bash: stock marks', () => {
+  it('a sale marked while a push pass is sending is not lost', async () => {
+    const { markForPush } = await import('./stock-sync.service.js');
+    const { vi } = await import('vitest');
+    const p = await r.product({ stock: 6, attributes: { size: 'L' } });
+    await r.include('product', p);
+    await evaluateChannel(await loadEbayChannel(r.channelId), { productIds: [p] });
+    const [l] = await getDb().select().from(ebayListings).where(and(eq(ebayListings.channelId, r.channelId), eq(ebayListings.productId, p)));
+    await publishListing(l!.id);
+    const [item] = await getDb().select().from(ebayListingItems).where(eq(ebayListingItems.listingId, l!.id));
+    await r.setStock(p, 4);
+    await markForPush([p]);
+    const original = r.fake.listing.bulkUpdatePriceQuantity.bind(r.fake.listing);
+    let once = true;
+    const spy = vi.spyOn(r.fake.listing, 'bulkUpdatePriceQuantity').mockImplementation(async (ctx, reqs) => {
+      const out = await original(ctx, reqs);
+      if (once) {
+        once = false;
+        await new Promise((res) => setTimeout(res, 20));
+        await r.setStock(p, 2); // a second sale commits mid-pass
+        await markForPush([p]);
+      }
+      return out;
+    });
+    try {
+      await processPushes(r.channelId);
+    } finally {
+      spy.mockRestore();
+    }
+    // The same run's next pass finds the later mark and sends it.
+    expect(r.fake.quantityOf(item!.sku)).toBe(2);
+  });
+});

@@ -220,7 +220,7 @@ export async function importEbayOrder(channelId: string, ebayOrderId: string, op
           for (const r of resolved) {
             await tx
               .update(ebayListingItems)
-              .set({ lastPushedQty: null, pushRequestedAt: sql`coalesce(${ebayListingItems.pushRequestedAt}, now())` })
+              .set({ lastPushedQty: null, pushRequestedAt: sql`clock_timestamp()` })
               .where(and(eq(ebayListingItems.channelId, ch.channel.id), eq(ebayListingItems.sku, r.line.sku!), ne(ebayListingItems.state, 'removed')));
           }
           // Paid on eBay: supplier orders for drop-ship lines, by the existing handler.

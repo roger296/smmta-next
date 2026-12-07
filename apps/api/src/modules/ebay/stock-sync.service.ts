@@ -150,6 +150,7 @@ export function planUpdates(items: LiveItem[], targets: Map<string, Target>, opt
 /** Sends planned updates, grouped by listing, 25 SKUs per call; records what eBay accepted. */
 export async function sendUpdates(ch: EbayChannel, ctx: EbayCallContext, updates: PlannedUpdate[], reason: string): Promise<{ calls: number; sent: number }> {
   const db = getDb();
+  const startedAt = await dbClock();
   const ebay = getEbay(getEbayTokens()).listing;
   const byListing = new Map<string, PlannedUpdate[]>();
   for (const u of updates) byListing.set(u.item.listingId, [...(byListing.get(u.item.listingId) ?? []), u]);
@@ -188,7 +189,8 @@ export async function sendUpdates(ch: EbayChannel, ctx: EbayCallContext, updates
             ...(u.qty !== null ? { lastPushedQty: u.qty } : {}),
             ...(u.price !== null ? { lastPushedPrice: u.price } : {}),
             lastPushedAt: now,
-            pushRequestedAt: null,
+            // A mark made after this call began (a later sale) stays for the next pass.
+            pushRequestedAt: sql`CASE WHEN ${ebayListingItems.pushRequestedAt} > ${startedAt} THEN ${ebayListingItems.pushRequestedAt} ELSE NULL END`,
             updatedAt: now,
           })
           .where(eq(ebayListingItems.id, u.item.itemId));
@@ -237,7 +239,7 @@ export async function markForPush(productIds: string[]): Promise<number> {
   for (let i = 0; i < productIds.length; i += CHUNK) {
     const rows = await db
       .update(ebayListingItems)
-      .set({ pushRequestedAt: sql`coalesce(${ebayListingItems.pushRequestedAt}, now())` })
+      .set({ pushRequestedAt: sql`clock_timestamp()` })
       .where(and(inArray(ebayListingItems.productId, productIds.slice(i, i + CHUNK)), eq(ebayListingItems.state, 'active')))
       .returning({ id: ebayListingItems.id });
     n += rows.length;
@@ -263,6 +265,12 @@ function refusal(err: unknown): string | null {
 }
 
 /** The immediate push: every marked SKU whose quantity fell. Increases wait for the reconcile. */
+/** The database's clock, which stamps the marks (so app and database clocks are never compared). */
+async function dbClock(): Promise<string> {
+  const res = await getDb().execute(sql`select clock_timestamp()::text as t`);
+  return (res.rows as Array<{ t: string }>)[0]!.t;
+}
+
 export async function processPushes(channelId: string): Promise<PushResult> {
   const ch = await loadEbayChannel(channelId);
   try {
@@ -276,6 +284,7 @@ export async function processPushes(channelId: string): Promise<PushResult> {
   const result: PushResult = { calls: 0, skusSent: 0, waitingForTomorrow: 0 };
   const ran = await withChannelLock(channelId, async () => {
     for (let pass = 0; pass < 10; pass++) {
+      const passStart = await dbClock();
       const items = await loadLiveItems(channelId, { markedOnly: true, limit: 500 });
       if (items.length === 0) break;
       const targets = await targetsFor(ch, items);
@@ -289,7 +298,8 @@ export async function processPushes(channelId: string): Promise<PushResult> {
       await getDb()
         .update(ebayListingItems)
         .set({ pushRequestedAt: null })
-        .where(inArray(ebayListingItems.id, items.map((i) => i.itemId)));
+        // Only marks this pass saw: one made since (a later sale) waits for the next pass.
+        .where(and(inArray(ebayListingItems.id, items.map((i) => i.itemId)), sql`${ebayListingItems.pushRequestedAt} <= ${passStart}`));
     }
     return true;
   }).catch((err) => {
