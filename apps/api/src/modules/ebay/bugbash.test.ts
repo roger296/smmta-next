@@ -99,3 +99,82 @@ describe('bug bash (2)', () => {
     expect(r.fake.quantityOf(item!.sku)).toBe(1);
   });
 });
+
+describe('regression (section 10, fix 2)', () => {
+  it('one replayed notification whose handler throws does not stop the rest of the replay', async () => {
+    const { registerNotificationHandler, unregisterNotificationHandler, replayWaiting } = await import('./inbox.js');
+    const { ebayNotifications } = await import('../../db/schema/index.js');
+    const topic = `TEST_TOPIC_${r.run}`;
+    const seen: string[] = [];
+    registerNotificationHandler(topic, {
+      needsOrderImport: false,
+      handle: async (row) => {
+        seen.push(row.notificationId);
+        if (row.notificationId.endsWith('-bad')) throw new Error('handler blew up');
+        return 'processed';
+      },
+    });
+    try {
+      for (const id of ['a-bad', 'b-good']) {
+        await getDb().insert(ebayNotifications).values({ companyId: COMPANY, notificationId: `${r.run}-${id}`, topic, payload: {}, receivedAt: new Date(Date.now() + (id.startsWith('a') ? 0 : 1000)) });
+      }
+      const counts = await replayWaiting(topic);
+      expect(counts).toEqual({ failed: 1, processed: 1 });
+      expect(seen).toEqual([`${r.run}-a-bad`, `${r.run}-b-good`]);
+    } finally {
+      unregisterNotificationHandler(topic);
+      await getDb().delete(ebayNotifications).where(eq(ebayNotifications.topic, topic));
+    }
+  });
+});
+
+describe('bug bash: sync log and alerts', () => {
+  const call = (key: string) => ({ api: 'fulfillment' as const, entityType: 'test', entityId: key, operation: 'createShippingFulfillment', key, request: {} });
+
+  it('a wrong-shaped reply to a change is an unknown outcome, not a failure (the change may have happened)', async () => {
+    const { runLogged, findLogged } = await import('./sync-log.js');
+    const { EbayMalformedReplyError } = await import('../../integrations/ebay/index.js');
+    const key = `bb:${randomUUID()}`;
+    await expect(runLogged(call(key), async () => { throw new EbayMalformedReplyError('fulfillment', 'no id'); })).rejects.toThrow();
+    expect((await findLogged(key))!.status).toBe('ambiguous');
+  });
+
+  it('dry-run leaves an unknown-outcome row alone, so going live again reconciles first', async () => {
+    const { runLogged, findLogged } = await import('./sync-log.js');
+    const { EbayAmbiguousError } = await import('../../integrations/ebay/index.js');
+    const key = `bb:${randomUUID()}`;
+    await expect(runLogged(call(key), async () => { throw new EbayAmbiguousError('fulfillment', 'timeout'); })).rejects.toThrow();
+    await runLogged(call(key), async () => 'x', { mode: 'dry-run' });
+    expect((await findLogged(key))!.status).toBe('ambiguous');
+  });
+
+  it('raising an alert again with a higher severity raises its severity', async () => {
+    const { raiseAlert } = await import('./alerts.js');
+    const { ebayAlerts } = await import('../../db/schema/index.js');
+    const causeKey = `bb-sev:${r.run}`;
+    await raiseAlert({ kind: 'token_expiring', causeKey, severity: 'warning', message: 'soon' });
+    await raiseAlert({ kind: 'token_expiring', causeKey, severity: 'urgent', message: 'very soon' });
+    const [row] = await getDb().select().from(ebayAlerts).where(eq(ebayAlerts.causeKey, causeKey));
+    expect(row!.severity).toBe('urgent');
+    await getDb().delete(ebayAlerts).where(eq(ebayAlerts.causeKey, causeKey));
+  });
+});
+
+describe('bug bash: inbox', () => {
+  it('two workers processing the same notification at once run its handler once', async () => {
+    const { registerNotificationHandler, unregisterNotificationHandler, processNotification } = await import('./inbox.js');
+    const { ebayNotifications } = await import('../../db/schema/index.js');
+    const topic = `TEST_CLAIM_${r.run}`;
+    let runs = 0;
+    registerNotificationHandler(topic, { needsOrderImport: false, handle: async () => { runs++; await new Promise((res) => setTimeout(res, 100)); return 'processed'; } });
+    try {
+      const [row] = await getDb().insert(ebayNotifications).values({ companyId: COMPANY, notificationId: `${r.run}-claim`, topic, payload: {} }).returning();
+      const outs = await Promise.all([processNotification(row!.id), processNotification(row!.id)]);
+      expect(runs).toBe(1);
+      expect(outs.sort()).toEqual(['already_done', 'processed']);
+    } finally {
+      unregisterNotificationHandler(topic);
+      await getDb().delete(ebayNotifications).where(eq(ebayNotifications.topic, topic));
+    }
+  });
+});

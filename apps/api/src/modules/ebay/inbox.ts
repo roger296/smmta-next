@@ -109,7 +109,19 @@ export async function processNotification(rowId: string): Promise<ProcessOutcome
     await setStatus(row.id, 'held');
     return 'held';
   }
-  await db.update(ebayNotifications).set({ attempts: sql`${ebayNotifications.attempts} + 1`, updatedAt: new Date() }).where(eq(ebayNotifications.id, row.id));
+  // Claim the row, so the queued job and a replay cannot both run the handler.
+  // A claim older than ten minutes is from a worker that died; it may be taken over.
+  const claimed = await db
+    .update(ebayNotifications)
+    .set({ status: 'processing', attempts: sql`${ebayNotifications.attempts} + 1`, updatedAt: new Date() })
+    .where(
+      and(
+        eq(ebayNotifications.id, row.id),
+        sql`(${ebayNotifications.status} IN ('received', 'unhandled', 'held', 'failed') OR (${ebayNotifications.status} = 'processing' AND ${ebayNotifications.updatedAt} < now() - interval '10 minutes'))`,
+      ),
+    )
+    .returning({ id: ebayNotifications.id });
+  if (claimed.length === 0) return 'already_done';
   try {
     const out = await handler.handle(row);
     await setStatus(row.id, out);
