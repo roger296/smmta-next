@@ -62,6 +62,9 @@ export const DOMAIN_EVENT_TYPES = [
   // Email system: a contact was created from something a person did
   // (checkout, a form, a request) and should be address-verified.
   'email.contact_created',
+  // eBay integration (docs/ebay/SPEC.md): a verified webhook event was stored
+  // in the ebay_notifications inbox and waits to be processed.
+  'ebay.notification_received',
 ] as const;
 
 export type DomainEventType = (typeof DOMAIN_EVENT_TYPES)[number];
@@ -77,7 +80,8 @@ export type AggregateType =
   | 'subscription'
   | 'draft'
   | 'consent'
-  | 'email_contact';
+  | 'email_contact'
+  | 'ebay_notification';
 
 export interface EmitDomainEventInput {
   eventType: DomainEventType;

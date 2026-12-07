@@ -100,3 +100,33 @@ export const ebayAlerts = pgTable(
     ebayAlertsOpenIdx: index('ebay_alerts_open_idx').on(t.resolvedAt, t.sentAt),
   }),
 );
+
+/**
+ * The webhook inbox (docs/ebay/SPEC.md § Notifications). Every verified event
+ * is stored once, keyed by eBay's notification id, before anything acts on
+ * it; a duplicate delivery finds the row and does nothing.
+ *
+ * status: received (waiting), processed, unhandled (no handler yet; replayable),
+ * held (its switch is off; replayable), failed (handler threw; retried), ignored.
+ */
+export const ebayNotifications = pgTable(
+  'ebay_notifications',
+  {
+    id: pk(),
+    companyId: companyId(),
+    notificationId: varchar('notification_id', { length: 120 }).notNull(),
+    topic: varchar('topic', { length: 80 }).notNull(),
+    payload: jsonb('payload').notNull(),
+    eventDate: timestamp('event_date', { withTimezone: true }),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+    processedAt: timestamp('processed_at', { withTimezone: true }),
+    status: varchar('status', { length: 20 }).notNull().default('received'),
+    attempts: integer('attempts').notNull().default(0),
+    error: text('error'),
+    ...auditTimestamps,
+  },
+  (t) => ({
+    ebayNotificationsIdUnq: uniqueIndex('ebay_notifications_notification_id_unq').on(t.notificationId),
+    ebayNotificationsTopicIdx: index('ebay_notifications_topic_status_idx').on(t.topic, t.status),
+  }),
+);

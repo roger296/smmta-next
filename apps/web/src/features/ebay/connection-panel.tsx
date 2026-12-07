@@ -17,6 +17,7 @@ import {
   type EbayChannelStatus,
   type EbayStatus,
 } from './api';
+import { NotificationsCard } from './notifications-card';
 
 function formatDate(iso: string | null): string {
   if (!iso) return '—';
@@ -198,6 +199,7 @@ export function EbayConnectionPanel() {
           />
         ))
       )}
+      <NotificationsCard channelId={data.channels.find((c) => c.account?.status === 'connected')?.channelId ?? null} />
       <SwitchesCard status={data} />
     </div>
   );

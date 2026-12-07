@@ -8,6 +8,9 @@
  *   POST /ebay/channels/:id/resume
  *   PATCH /ebay/channels/:id/settings       channel settings (caps, buffers, policies…)
  *   GET  /ebay/usage                        today's calls per API
+ *   POST /ebay/channels/:id/notifications/setup   destination + subscriptions (button only)
+ *   GET  /ebay/notifications                the webhook inbox (topic, status filters)
+ *   POST /ebay/notifications/:id/replay     process one inbox row again
  *
  * The consent callback (GET /api/ebay/oauth/callback) is public (the browser arrives from eBay without our
  * token); it is in ebayPublicRoutes and protected by the signed single-use state.
@@ -18,7 +21,10 @@ import { getEnv } from '../../config/env.js';
 import { getAuthUser, requireAuth } from '../../shared/middleware/auth.js';
 import { ebayChannelSettingsPatchSchema } from './channel-settings.js';
 import { completeConsent, callCountsToday, connectionStatus, EbayConsentError, startConsent } from './connection.service.js';
-import { EbayChannelNotFoundError, loadEbayChannel, patchChannelSettings, setPaused } from './ebay-channels.js';
+import { EbayChannelNotFoundError, EbayNotConnectedError, loadEbayChannel, patchChannelSettings, setPaused } from './ebay-channels.js';
+import { EbayOutboundRefusedError } from './guard.js';
+import { listNotifications, replayNotification } from './inbox.js';
+import { NotificationSetupError, setupNotifications } from './subscriptions.js';
 
 const idParams = z.object({ id: z.string().uuid() });
 
@@ -27,6 +33,9 @@ export async function ebayRoutes(app: FastifyInstance): Promise<void> {
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof EbayChannelNotFoundError) return reply.status(404).send({ success: false, error: err.message });
+    if (err instanceof EbayOutboundRefusedError || err instanceof NotificationSetupError || err instanceof EbayNotConnectedError) {
+      return reply.status(409).send({ success: false, error: err.message });
+    }
     if (err instanceof z.ZodError) return reply.status(400).send({ success: false, error: 'Invalid request', details: err.flatten() });
     throw err;
   });
@@ -55,6 +64,28 @@ export async function ebayRoutes(app: FastifyInstance): Promise<void> {
     await loadEbayChannel(id);
     await setPaused(id, false);
     return { success: true, data: { paused: false } };
+  });
+
+  app.post('/ebay/channels/:id/notifications/setup', async (request) => {
+    const { id } = idParams.parse(request.params);
+    const data = await setupNotifications(await loadEbayChannel(id));
+    return { success: true, data };
+  });
+
+  app.get('/ebay/notifications', async (request) => {
+    const q = z.object({ topic: z.string().optional(), status: z.string().optional(), limit: z.coerce.number().int().min(1).max(500).optional() }).parse(request.query ?? {});
+    const rows = await listNotifications(q);
+    return {
+      success: true,
+      data: rows.map((r) => ({ id: r.id, notificationId: r.notificationId, topic: r.topic, status: r.status, attempts: r.attempts, error: r.error, receivedAt: r.receivedAt, processedAt: r.processedAt })),
+    };
+  });
+
+  app.post('/ebay/notifications/:id/replay', async (request) => {
+    const { id } = idParams.parse(request.params);
+    const { force } = z.object({ force: z.boolean().optional() }).parse(request.body ?? {});
+    const outcome = await replayNotification(id, { force });
+    return { success: true, data: { outcome } };
   });
 
   app.patch('/ebay/channels/:id/settings', async (request) => {

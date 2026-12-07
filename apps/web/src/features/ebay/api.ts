@@ -100,3 +100,45 @@ export function describeSwitch(key: string, value: string | boolean): string {
   if (key === 'EBAY_LISTING_MODE') return value === 'live' ? 'Live' : value === 'dry-run' ? 'Dry run (nothing sent)' : 'Off';
   return value ? 'On' : 'Off';
 }
+
+export interface EbayNotificationRow {
+  id: string;
+  notificationId: string;
+  topic: string;
+  status: string;
+  attempts: number;
+  error: string | null;
+  receivedAt: string;
+  processedAt: string | null;
+}
+
+export function useEbayNotifications(filter: { topic?: string; status?: string } = {}) {
+  return useQuery({
+    queryKey: ['ebay', 'notifications', filter],
+    queryFn: () => apiFetch<EbayNotificationRow[]>('/ebay/notifications', { searchParams: { ...filter, limit: 50 } }),
+  });
+}
+
+export function useEbayReplayNotification() {
+  const qc = useQueryClient();
+  return useMutation<{ outcome: string }, Error, { id: string; force?: boolean }>({
+    mutationFn: ({ id, force }) => apiFetch<{ outcome: string }>(`/ebay/notifications/${id}/replay`, { method: 'POST', body: { force } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['ebay', 'notifications'] }),
+  });
+}
+
+export function useEbaySetupNotifications() {
+  return useMutation<{ destinationId: string; created: string[]; existing: string[] }, Error, string>({
+    mutationFn: (channelId) => apiFetch(`/ebay/channels/${channelId}/notifications/setup`, { method: 'POST' }),
+  });
+}
+
+/** Plain words for an inbox status. */
+export const NOTIFICATION_STATUS: Record<string, string> = {
+  received: 'Waiting',
+  processed: 'Done',
+  ignored: 'Nothing to do',
+  unhandled: 'Stored for later',
+  held: 'Held (switch off)',
+  failed: 'Failed, retrying',
+};

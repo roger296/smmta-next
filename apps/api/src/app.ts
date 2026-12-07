@@ -67,6 +67,7 @@ import { subscriptionRoutes, subscriptionAdminRoutes } from './modules/subscript
 import { healthRoutes } from './modules/health/health.routes.js';
 import { digestRoutes } from './modules/digest/digest.routes.js';
 import { ebayPublicRoutes, ebayRoutes } from './modules/ebay/ebay.routes.js';
+import { ebayWebhookRoutes } from './modules/ebay/webhook.routes.js';
 
 import { installApiExtensions } from './shared/extensions/load.js';
 
@@ -263,6 +264,9 @@ export async function buildApp() {
   // consent callback eBay sends the browser to, outside /api/v1.
   await app.register(ebayRoutes, { prefix: '/api/v1' });
   await app.register(ebayPublicRoutes, { prefix: '/api' });
+  // eBay notifications (signature-checked, no sign-in), at both webhook prefixes.
+  await app.register(ebayWebhookRoutes, { prefix: '/api' });
+  await app.register(ebayWebhookRoutes, { prefix: '/api/v1' });
 
   // A deployment's own additions (apps/api/src/extensions). None upstream.
   await installApiExtensions(app);

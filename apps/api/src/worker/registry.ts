@@ -34,6 +34,8 @@ export const HANDLER_QUEUES = [
   'email-verify',
   // Email system: attribute an order to an email click; interests, last order.
   'email-order-placed',
+  // eBay integration (modules/ebay): process one stored webhook event.
+  'ebay-notification-process',
 ] as const;
 
 export type HandlerQueue = (typeof HANDLER_QUEUES)[number];
@@ -68,6 +70,8 @@ export const EVENT_HANDLERS: Partial<Record<DomainEventType, HandlerQueue[]>> = 
   'order.dispatched': ['send-dispatch-email'],
   // Email system (modules/email).
   'email.contact_created': ['email-verify'],
+  // eBay integration: a stored webhook event is processed by topic.
+  'ebay.notification_received': ['ebay-notification-process'],
 };
 
 /**
@@ -149,6 +153,8 @@ export const RETRY_POLICY: Record<string, { retryLimit: number; retryDelay: numb
   'create-supplier-orders': { retryLimit: 5, retryDelay: 30 },
   // Bouncer: 3 retries, a minute apart and growing (pg-boss backs off).
   'email-verify': { retryLimit: 3, retryDelay: 60 },
+  // Idempotent per inbox row: a processed row is skipped.
+  'ebay-notification-process': { retryLimit: 5, retryDelay: 30 },
 };
 
 export const DEFAULT_RETRY = { retryLimit: 3, retryDelay: 15 } as const;
