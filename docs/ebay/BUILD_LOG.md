@@ -39,3 +39,22 @@ Tests: 51 added in the API (transports 16, auth and cancellation mapping 6, toke
 Bug-fix pass: 2 found, 2 fixed, each with its regression test: (1) concurrent callers could start two token refreshes because each awaited a database read before joining the shared refresh; (2) a forced refresh after a 401 could hand back the token eBay had just refused, if another caller refreshed in the previous 5 seconds. Both are in the section commit, as they were found before it was made.
 Commit: 1356fca
 
+## Section 2 - Notification endpoint and inbox - DONE 2026-12-07T08:56:08Z
+Built:
+- Migration 0060_ebay_notifications: ebay_notifications (unique notification_id), customers.marketplace_usernames (needed here by B30; section 7 uses it for matching)
+- apps/api/src/modules/ebay/webhook.routes.ts: GET challenge, POST with raw-body signature check; at /api/webhooks/ebay and /api/v1/webhooks/ebay
+- notification-signature.ts (challenge digest, header parsing, PEM normalisation, one-hour key cache), inbox.ts (store, process, replay, handler registry, revocation / deletion / return / inquiry handlers), subscriptions.ts, order-links.ts
+- Domain event ebay.notification_received -> queue ebay-notification-process (registry, retry policy, worker handler)
+- Admin routes: POST /ebay/channels/:id/notifications/setup, GET /ebay/notifications, POST /ebay/notifications/:id/replay
+- Admin: "Set up notifications" button and the notifications list with Replay (features/ebay/notifications-card.tsx)
+Decisions taken:
+- Only order topics (ORDER_*) wait while EBAY_ORDER_IMPORT_ENABLED is off (status held, replayable). AUTHORIZATION_REVOCATION and MARKETPLACE_ACCOUNT_DELETION are processed regardless, because pausing on revocation and honouring deletion are safety and legal duties.
+- A revocation notice that names no account we know revokes every connected eBay account (one deployment is one business), the safe side.
+- MARKETPLACE_ACCOUNT_DELETION is registered on the keyset in eBay's developer portal, not through the Notification API, so set-up subscribes the other five topics; the handover lists the portal step.
+- An account-deletion notice for a buyer we have never seen is stored and marked processed; nothing else is kept about them (IDEAS: check pending notices when a new eBay customer is created).
+- A verified notification whose body is not JSON, or has no notification id or topic, is answered 400 and not stored.
+- Until ebay_order_links exists (section 7), an eBay order is found by third_party_order_id with source channel EBAY.
+Tests: 18 added in the API (challenge vector computed independently, signature accept/refuse/key cache, three deliveries stored and processed once, unhandled then replayed, held while import is off, failed handler, revocation, deletion, return note and alert, set-up idempotent / refused / recreated, sign-in rules) and 2 in the admin; gate equals baseline (the 12 spend-cap failures varied by file order: this run had sms.test.ts "a storefront records a ticked Text me offers box" (409) instead of messaging.test.ts compose; it passes on its own repeatedly and touches no eBay code); web tests pass (160); 0 skipped
+Bug-fix pass: 2 found, 2 fixed with tests: (1) the account-deletion update passed the ids as a parameter list, not a Postgres array, so it failed; (2) the destination's idempotency key was not scoped to the account, so after a reconnect or a destination deleted on eBay, set-up reused a stale destination id instead of creating one.
+Commit: 0229541
+
