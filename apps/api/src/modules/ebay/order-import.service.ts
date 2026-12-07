@@ -212,13 +212,15 @@ export async function importEbayOrder(channelId: string, ebayOrderId: string, op
             cancelState: mapped.cancelState,
             lastModifiedOnEbay: mapped.lastModified,
           });
-          // eBay lowered its own quantity for this sale: our record of what it
-          // shows does the same, and the SKU is marked so the next push sends
-          // our figure (a drop-ship SKU's target does not fall with the sale).
+          // eBay lowered its own quantity for this sale, so what it shows is no
+          // longer what we last sent; and a push of ours may have landed in
+          // between and undone that. Unknown, then: the next push sends our
+          // figure whatever it is (a drop-ship SKU's target does not fall
+          // with the sale, a warehouse SKU's does).
           for (const r of resolved) {
             await tx
               .update(ebayListingItems)
-              .set({ lastPushedQty: sql`greatest(coalesce(${ebayListingItems.lastPushedQty}, 0) - ${r.line.quantity}, 0)`, pushRequestedAt: sql`coalesce(${ebayListingItems.pushRequestedAt}, now())` })
+              .set({ lastPushedQty: null, pushRequestedAt: sql`coalesce(${ebayListingItems.pushRequestedAt}, now())` })
               .where(and(eq(ebayListingItems.channelId, ch.channel.id), eq(ebayListingItems.sku, r.line.sku!), ne(ebayListingItems.state, 'removed')));
           }
           // Paid on eBay: supplier orders for drop-ship lines, by the existing handler.

@@ -133,7 +133,8 @@ export function planUpdates(items: LiveItem[], targets: Map<string, Target>, opt
     let qty: number | null = null;
     let price: string | null = null;
     if (item.lastPushedQty === null || t.qty !== item.lastPushedQty) {
-      if (!limited || (item.lastPushedQty !== null && t.qty < item.lastPushedQty)) qty = t.qty;
+      // Unknown (null) is always sent: eBay may be showing more than we have.
+      if (!limited || item.lastPushedQty === null || t.qty < item.lastPushedQty) qty = t.qty;
       else if (!opts.decreasesOnly) waiting++;
     }
     if (t.price !== null && t.price !== item.lastPushedPrice) {

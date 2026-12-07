@@ -13,7 +13,7 @@ import { evaluateChannel } from './evaluate.service.js';
 import { loadEbayChannel, patchChannelConfig } from './ebay-channels.js';
 import { importEbayOrder } from './order-import.service.js';
 import { publishListing } from './publish.service.js';
-import { reconcile } from './stock-sync.service.js';
+import { processPushes, reconcile } from './stock-sync.service.js';
 import { makeListingRig, withEnv, type ListingRig } from './testing.js';
 
 const COMPANY = getSingletonCompanyId();
@@ -74,10 +74,28 @@ describe('bug bash', () => {
     const order = r.fake.buy(sku, 2, { orderId: `27-bb-${r.run}` });
     expect(r.fake.quantityOf(sku)).toBe(8);
     expect((await importEbayOrder(r.channelId, order.orderId)).status).toBe('imported');
-    // Our record follows eBay's own decrement, so the reconcile sees the difference.
+    // What eBay shows is now unknown to us, so the next push sends our figure.
     const [item] = await getDb().select().from(ebayListingItems).where(eq(ebayListingItems.id, itemId));
-    expect(item!.lastPushedQty).toBe(8);
+    expect(item!.lastPushedQty).toBeNull();
     await reconcile(r.channelId);
     expect(r.fake.quantityOf(sku)).toBe(10);
+  });
+});
+
+describe('bug bash (2)', () => {
+  it('our push landing between an eBay sale and its import does not leave eBay showing too many', async () => {
+    const p = await r.product({ stock: 6, attributes: { size: 'L' } });
+    await r.include('product', p);
+    await evaluateChannel(await loadEbayChannel(r.channelId), { productIds: [p] });
+    const [l] = await getDb().select().from(ebayListings).where(and(eq(ebayListings.channelId, r.channelId), eq(ebayListings.productId, p)));
+    await publishListing(l!.id);
+    const [item] = await getDb().select().from(ebayListingItems).where(eq(ebayListingItems.listingId, l!.id));
+    await r.setStock(p, 2);
+    const order = r.fake.buy(item!.sku, 1, { orderId: `27-bb2-${r.run}` }); // eBay: 6 → 5
+    await reconcile(r.channelId); // our push of 2 lands before the import, undoing eBay's own decrease
+    expect(r.fake.quantityOf(item!.sku)).toBe(2);
+    await importEbayOrder(r.channelId, order.orderId); // one unit allocated: 1 free
+    await processPushes(r.channelId); // the immediate push after the allocation
+    expect(r.fake.quantityOf(item!.sku)).toBe(1);
   });
 });
