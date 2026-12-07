@@ -36,6 +36,8 @@ export const HANDLER_QUEUES = [
   'email-order-placed',
   // eBay integration (modules/ebay): process one stored webhook event.
   'ebay-notification-process',
+  // eBay: create, change or end one listing.
+  'ebay-listing-publish',
 ] as const;
 
 export type HandlerQueue = (typeof HANDLER_QUEUES)[number];
@@ -72,6 +74,7 @@ export const EVENT_HANDLERS: Partial<Record<DomainEventType, HandlerQueue[]>> = 
   'email.contact_created': ['email-verify'],
   // eBay integration: a stored webhook event is processed by topic.
   'ebay.notification_received': ['ebay-notification-process'],
+  'ebay.listing_publish_requested': ['ebay-listing-publish'],
 };
 
 /**
@@ -155,6 +158,9 @@ export const RETRY_POLICY: Record<string, { retryLimit: number; retryDelay: numb
   'email-verify': { retryLimit: 3, retryDelay: 60 },
   // Idempotent per inbox row: a processed row is skipped.
   'ebay-notification-process': { retryLimit: 5, retryDelay: 30 },
+  // Safe to retry: every eBay call is keyed in ebay_sync_log, and an ambiguous
+  // one is read back before it is repeated.
+  'ebay-listing-publish': { retryLimit: 6, retryDelay: 60 },
 };
 
 export const DEFAULT_RETRY = { retryLimit: 3, retryDelay: 15 } as const;

@@ -15,7 +15,7 @@ import type { EbayChannel } from './ebay-channels.js';
 import type { ListingState } from './lifecycle.js';
 import { isLive } from './lifecycle.js';
 import type { ProductFacts } from './listing-facts.js';
-import { ebayQuantity, stockSource, type StockSource } from './quantity.js';
+import { ebayQuantity, type StockSource } from './quantity.js';
 import { formatReason, readinessReasons } from './readiness.js';
 import { evaluateRules, type ListingRule } from './rules.js';
 import { resolveScope, type ScopeEntry } from './scope.js';
@@ -80,6 +80,18 @@ export function quantityFor(f: ProductFacts, ch: EbayChannel): number {
   });
 }
 
+/**
+ * Where a listing ships from: the warehouse while it has stock, else a
+ * supplier with stock. With none anywhere, a product with a drop-ship supplier
+ * counts as drop-ship and any other as warehouse, so an out-of-stock listing
+ * keeps the postage and location it had.
+ */
+export function contentSource(f: Pick<ProductFacts, 'warehouseFreeStock' | 'supplierFreeStock' | 'dropshipSupplierIds'>): StockSource {
+  if (f.warehouseFreeStock > 0) return 'WAREHOUSE';
+  if (f.supplierFreeStock > 0) return 'SUPPLIER';
+  return f.dropshipSupplierIds.length ? 'SUPPLIER' : 'WAREHOUSE';
+}
+
 export interface BuiltContent {
   content: ListingContent | null;
   reasons: string[];
@@ -90,8 +102,8 @@ export function buildSingleContent(f: ProductFacts, ctx: EngineContext): BuiltCo
   const ch = ctx.channel;
   const profile = ch.profile;
   const sku = f.stockCode?.trim() ? ebaySkuFor(f.stockCode.trim(), profile) : null;
-  const source = stockSource(f);
-  const supplierId = source === 'SUPPLIER' ? (f.bestSupplier?.supplierId ?? f.supplierIds[0] ?? null) : null;
+  const source = contentSource(f);
+  const supplierId = source === 'SUPPLIER' ? (f.bestSupplier?.supplierId ?? f.dropshipSupplierIds[0] ?? null) : null;
   const delivery =
     source === 'SUPPLIER'
       ? supplierId
@@ -188,7 +200,10 @@ export function buildSingleContent(f: ProductFacts, ctx: EngineContext): BuiltCo
 }
 
 export function decideSingle(f: ProductFacts | undefined, existing: ExistingListing | undefined, ctx: EngineContext, opts: DecideOptions = {}): Decision {
-  const live = !!existing && (isLive(existing.status) || (existing.status === 'queued' && existing.desiredState === 'listed' && !!existing.ebayListingId));
+  // Live on eBay whenever eBay holds an item number for it and it has not been
+  // ended, whatever its last status: a refused revision (Error) or a queued
+  // change leaves the listing up, and it must still be withdrawn or kept in step.
+  const live = !!existing && (isLive(existing.status) || (!!existing.ebayListingId && existing.status !== 'ended'));
   const pendingListing = !!existing && existing.status === 'queued' && existing.desiredState === 'listed';
   const goAway = (reason: string): Decision =>
     live || pendingListing ? { kind: 'end', reason } : existing && existing.status !== 'ended' && existing.status !== 'not_eligible' ? { kind: 'not_eligible', reason } : { kind: 'none' };

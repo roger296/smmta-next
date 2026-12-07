@@ -63,6 +63,8 @@ export interface EbaySiteProfile {
   maxSkuLength: number;
   /** Longest listing title eBay accepts. */
   maxTitleLength: number;
+  /** Where a buyer sees a listing: this address followed by the eBay item number. */
+  viewItemUrlBase: string;
   /** eBay's domestic shipping service code used on postage policies. UNVERIFIED until the sandbox smoke test. */
   shippingServiceCode: string;
   /** The readiness checks applied before anything is sent to this site. */
@@ -82,6 +84,7 @@ export const SITE_PROFILE_DEFAULTS: Readonly<Record<string, EbaySiteProfile>> = 
     variationCap: 250,
     maxSkuLength: 50,
     maxTitleLength: 80,
+    viewItemUrlBase: 'https://www.ebay.co.uk/itm/',
     // Not confirmed: eBay's OpenAPI documents name no service codes. The valid
     // list comes from the Metadata API's getShippingServices for the site, and
     // the code is editable per channel. See docs/ebay/BLOCKERS.md.

@@ -16,4 +16,5 @@ console.log(
       ? `Added the UK site profile to the ebay-uk channel (${res.id}).`
       : `The ebay-uk channel (${res.id}) already has a site profile; nothing changed.`,
 );
+if (res.rulesSeeded) console.log(`Seeded ${res.rulesSeeded} default listing rule(s). No scope entries: nothing is listed until you include products.`);
 await closeDatabase();

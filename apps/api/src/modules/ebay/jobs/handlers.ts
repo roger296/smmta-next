@@ -7,6 +7,8 @@ import { setHandler } from '../../../worker/handlers.js';
 import { runTokenCheck } from '../token-check.js';
 import { processNotification } from '../inbox.js';
 import { eventPayload } from '../../email/jobs/event-payload.js';
+import { runEvaluate } from '../evaluate.service.js';
+import { publishListing } from '../publish.service.js';
 
 export function installEbayHandlers(logger: Logger): void {
   const log = logger.child({ module: 'ebay' });
@@ -14,6 +16,20 @@ export function installEbayHandlers(logger: Logger): void {
   setHandler('ebay-token-check', async () => {
     const res = await runTokenCheck();
     if (res.warned.length) log.warn({ accounts: res.warned.length }, 'eBay refresh token expiring soon');
+  });
+
+  setHandler('ebay-listing-evaluate', async () => {
+    for (const r of await runEvaluate()) {
+      if (r.queued || r.ended) log.info(r, 'eBay listings evaluated');
+    }
+  });
+
+  setHandler('ebay-listing-publish', async (data) => {
+    const payload = await eventPayload<{ listingId?: string }>(data);
+    if (!payload?.listingId) return;
+    const out = await publishListing(payload.listingId);
+    if (out === 'refused') log.info({ listingId: payload.listingId }, 'eBay listing left queued: listing switched off or paused');
+    else if (out === 'error') log.warn({ listingId: payload.listingId }, 'eBay refused a listing');
   });
 
   setHandler('ebay-notification-process', async (data) => {

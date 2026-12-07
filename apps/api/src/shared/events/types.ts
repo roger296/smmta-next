@@ -65,6 +65,8 @@ export const DOMAIN_EVENT_TYPES = [
   // eBay integration (docs/ebay/SPEC.md): a verified webhook event was stored
   // in the ebay_notifications inbox and waits to be processed.
   'ebay.notification_received',
+  // eBay: the listing engine wants a listing created, changed or ended.
+  'ebay.listing_publish_requested',
 ] as const;
 
 export type DomainEventType = (typeof DOMAIN_EVENT_TYPES)[number];
@@ -81,7 +83,8 @@ export type AggregateType =
   | 'draft'
   | 'consent'
   | 'email_contact'
-  | 'ebay_notification';
+  | 'ebay_notification'
+  | 'ebay_listing';
 
 export interface EmitDomainEventInput {
   eventType: DomainEventType;

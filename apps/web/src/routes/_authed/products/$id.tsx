@@ -10,6 +10,7 @@ import { ProductImagesTab, ProductStockTab } from '@/features/products/product-t
 import { StorefrontTab } from '@/features/products/storefront-tab';
 import { ChannelsTab } from '@/features/channels/channels-tab';
 import { SupplierMappingsTab } from '@/features/suppliers-dropship/supplier-mappings-tab';
+import { EbayProductPanel } from '@/features/ebay/product-panel';
 import {
   useDeleteProduct,
   useProduct,
@@ -90,6 +91,7 @@ function ProductDetailPage() {
           <TabsTrigger value="suppliers">Suppliers</TabsTrigger>
           <TabsTrigger value="images">Images</TabsTrigger>
           <TabsTrigger value="stock">Stock</TabsTrigger>
+          <TabsTrigger value="ebay">eBay</TabsTrigger>
         </TabsList>
         <TabsContent value="general">
           <Card>
@@ -127,6 +129,9 @@ function ProductDetailPage() {
         </TabsContent>
         <TabsContent value="images">
           <ProductImagesTab productId={data.id} />
+        </TabsContent>
+        <TabsContent value="ebay">
+          <EbayProductPanel productId={data.id} />
         </TabsContent>
         <TabsContent value="stock">
           <ProductStockTab productId={data.id} />

@@ -5,6 +5,9 @@ import { Link } from '@tanstack/react-router';
 
 export const EBAY_TABS: Array<{ to: string; label: string }> = [
   { to: '/integrations/ebay', label: 'Connection' },
+  { to: '/integrations/ebay/scope', label: 'Scope and rules' },
+  { to: '/integrations/ebay/listings', label: 'Listings' },
+  { to: '/integrations/ebay/not-ready', label: 'Not ready' },
   { to: '/integrations/ebay/delivery-costs', label: 'Delivery costs' },
   { to: '/integrations/ebay/categories', label: 'Categories and specifics' },
 ];

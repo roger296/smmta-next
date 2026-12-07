@@ -1,0 +1,159 @@
+/**
+ * Integrations → eBay → Listings: every listing with its status, quantity,
+ * price, last sync and last problem; and the Not ready list grouped by reason.
+ */
+import * as React from 'react';
+import { Link } from '@tanstack/react-router';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { useToast } from '@/hooks/use-toast';
+import { NOT_READY_LABELS, useEbayListings, useEvaluateNow, useNotReady, type ListingRow, type NotReadyGroup } from './api';
+import { ChannelPicker, useEbayChannel } from './channel-picker';
+
+const STATUSES = [
+  ['', 'All'],
+  ['active', 'Active'],
+  ['out_of_stock', 'Out of stock'],
+  ['queued', 'Queued'],
+  ['error', 'Error'],
+  ['not_ready', 'Not ready'],
+  ['ended', 'Ended'],
+] as const;
+
+const variantFor = (status: string) => (status === 'error' ? 'destructive' : status === 'active' ? 'default' : status === 'ended' || status === 'not_eligible' ? 'outline' : 'secondary');
+
+export function ListingsTable({ rows }: { rows: ListingRow[] }) {
+  if (rows.length === 0) return <p className="text-sm text-[var(--color-muted-foreground)]">No listings match.</p>;
+  return (
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="text-left text-[var(--color-muted-foreground)]">
+          <th className="py-1">Product</th>
+          <th>Status</th>
+          <th>Quantity on eBay</th>
+          <th>Price</th>
+          <th>Last sync</th>
+          <th>Problem</th>
+          <th />
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.id} className="border-t border-[var(--color-border)]">
+            <td className="py-1">
+              {r.productId ? (
+                <Link to="/products/$id" params={{ id: r.productId }} className="underline-offset-2 hover:underline">
+                  {r.name ?? r.stockCode}
+                </Link>
+              ) : (
+                (r.name ?? 'Product group')
+              )}
+              {r.stockCode ? <span className="ml-1 text-xs text-[var(--color-muted-foreground)]">{r.stockCode}</span> : null}
+            </td>
+            <td>
+              <Badge variant={variantFor(r.status)}>{r.statusLabel}</Badge>
+            </td>
+            <td>{r.quantity ?? '—'}</td>
+            <td>{r.price ? `£${r.price}` : '—'}</td>
+            <td>{r.lastSync ? new Date(r.lastSync).toLocaleString('en-GB') : '—'}</td>
+            <td className="text-[var(--color-destructive)]">{r.lastError ?? (r.status === 'not_ready' ? r.notReadyReasons[0] : r.status === 'ended' ? r.endReason : '')}</td>
+            <td className="text-right">
+              {r.ebayUrl ? (
+                <a href={r.ebayUrl} target="_blank" rel="noreferrer" className="text-sm underline">
+                  Open on eBay
+                </a>
+              ) : null}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function NotReadyList({ groups }: { groups: NotReadyGroup[] }) {
+  if (groups.length === 0) return <p className="text-sm text-[var(--color-muted-foreground)]">Every product that meets the rules is ready.</p>;
+  return (
+    <div className="space-y-4">
+      {groups.map((g) => (
+        <section key={g.check}>
+          <h3 className="text-sm font-medium">
+            {NOT_READY_LABELS[g.check] ?? g.check} ({g.count})
+          </h3>
+          <ul className="text-sm">
+            {g.items.map((it, i) => (
+              <li key={`${it.productId}-${i}`}>
+                {it.productId ? (
+                  <Link to="/products/$id" params={{ id: it.productId }} className="underline-offset-2 hover:underline">
+                    {it.name ?? it.stockCode ?? 'Product'}
+                  </Link>
+                ) : (
+                  it.name
+                )}
+                : {it.reason.replace(/^[a-z_]+:\s*/, '')}
+                {it.live ? <span className="ml-1 text-xs text-[var(--color-muted-foreground)]">(still live on eBay)</span> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+export function ListingsPanel() {
+  const { channel, channels, select } = useEbayChannel();
+  const [status, setStatus] = React.useState('');
+  const [q, setQ] = React.useState('');
+  const listings = useEbayListings(channel?.channelId, { status: status || undefined, q: q || undefined });
+  const evaluate = useEvaluateNow(channel?.channelId ?? '');
+  const { toast } = useToast();
+  if (!channel) return <p className="text-sm">No eBay channel is set up.</p>;
+  return (
+    <div className="space-y-4">
+      <ChannelPicker channels={channels} value={channel.channelId} onChange={select} />
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="text-sm">
+          Status
+          <select aria-label="Status" className="block rounded-md border border-[var(--color-border)] px-2 py-2" value={status} onChange={(e) => setStatus(e.target.value)}>
+            {STATUSES.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm">
+          Search
+          <Input aria-label="Search listings" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, stock code or eBay number" className="w-72" />
+        </label>
+        <Button variant="outline" disabled={evaluate.isPending} onClick={() => evaluate.mutate(undefined, { onSuccess: (r) => toast({ title: `Checked ${r.looked} products: ${r.queued} to list, ${r.ended} to end, ${r.notReady} not ready` }) })}>
+          Check now
+        </Button>
+      </div>
+      <ListingsTable rows={listings.data ?? []} />
+    </div>
+  );
+}
+
+export function NotReadyPanel() {
+  const { channel, channels, select } = useEbayChannel();
+  const groups = useNotReady(channel?.channelId);
+  if (!channel) return <p className="text-sm">No eBay channel is set up.</p>;
+  return (
+    <div className="space-y-4">
+      <ChannelPicker channels={channels} value={channel.channelId} onChange={select} />
+      <Card>
+        <CardHeader>
+          <CardTitle>Not ready</CardTitle>
+          <CardDescription>Products that meet the listing rules but would be refused by eBay. Fix the product, or the category mapping or delivery costs, and the next hourly check lists it.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <NotReadyList groups={groups.data ?? []} />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

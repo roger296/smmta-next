@@ -7,10 +7,20 @@ import { eq, sql } from 'drizzle-orm';
 import { getDb } from '../../config/database.js';
 import { channels } from '../../db/schema/index.js';
 import { DEFAULT_MARKETPLACE_ID, initialSiteConfig } from './site-profile.js';
+import { ensureDefaultRules } from './scope.service.js';
 
+/** Makes sure the channel exists with a profile, and has the two default listing rules (B6). */
 export async function ensureEbayChannel(
   slug = 'ebay-uk',
   opts: { displayName?: string; marketplaceId?: string } = {},
+): Promise<{ id: string; created: boolean; profileAdded: boolean; rulesSeeded: number }> {
+  const res = await ensureChannelRow(slug, opts);
+  return { ...res, rulesSeeded: await ensureDefaultRules(res.id) };
+}
+
+async function ensureChannelRow(
+  slug: string,
+  opts: { displayName?: string; marketplaceId?: string },
 ): Promise<{ id: string; created: boolean; profileAdded: boolean }> {
   const db = getDb();
   const config = initialSiteConfig(opts.marketplaceId ?? DEFAULT_MARKETPLACE_ID);
@@ -22,7 +32,7 @@ export async function ensureEbayChannel(
       .onConflictDoNothing({ target: channels.slug })
       .returning({ id: channels.id });
     if (row) return { id: row.id, created: true, profileAdded: true };
-    return ensureEbayChannel(slug, opts);
+    return ensureChannelRow(slug, opts);
   }
   if (existing.config && typeof existing.config === 'object' && 'siteProfile' in existing.config) {
     return { id: existing.id, created: false, profileAdded: false };

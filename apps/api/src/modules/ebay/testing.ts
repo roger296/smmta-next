@@ -111,3 +111,117 @@ export function withEnv(vars: Record<string, string | undefined>): () => void {
     resetEnvForTests();
   };
 }
+
+// ---------------------------------------------------------------------------
+// Listable products (sections 4 onwards)
+// ---------------------------------------------------------------------------
+
+import { categories, channelDeliveryCosts, channelListingRules, channelListingScopes, ebayCategoryMap, ebayListingItems, ebayListings, productListingSettings, products, stockItems, warehouses } from '../../db/schema/index.js';
+import { getSingletonCompanyId } from '../../shared/auth/company.js';
+import { ensureDefaultRules } from './scope.service.js';
+import { patchChannelConfig, patchChannelSettings } from './ebay-channels.js';
+
+export interface ListingRig extends EbayTestRig {
+  warehouseId: string;
+  categoryId: string;
+  bandId: string;
+  run: string;
+  /** Creates a product ready for eBay in the mapped category, with `stock` warehouse units. */
+  product: (opts?: { stock?: number; price?: string; name?: string; stockCode?: string | null; brand?: string | null; weight?: string | null; heroImageUrl?: string | null; attributes?: Record<string, string>; groupId?: string | null; categoryId?: string | null }) => Promise<string>;
+  setStock: (productId: string, units: number) => Promise<void>;
+  include: (level: string, refId: string, action?: 'include' | 'exclude') => Promise<string>;
+  cleanupListing: () => Promise<void>;
+}
+
+export async function makeListingRig(opts: { settings?: Record<string, unknown> } = {}): Promise<ListingRig> {
+  const rig = await makeEbayRig({ settings: { paymentPolicyId: 'pay-1', returnPolicyId: 'ret-1', ...(opts.settings ?? {}) } });
+  const db = getDb();
+  const COMPANY = getSingletonCompanyId();
+  const run = randomUUID().slice(0, 8);
+  const [w] = await db.insert(warehouses).values({ companyId: COMPANY, name: `Listing test ${run}`, postCode: 'HU1 1AA', city: 'Hull', country: 'GB' }).returning();
+  const [cat] = await db.insert(categories).values({ companyId: COMPANY, name: `eBay test ${run}`, slug: `ebay-test-${run}` }).returning();
+  await db.insert(ebayCategoryMap).values({
+    companyId: COMPANY,
+    channelId: rig.channelId,
+    categoryId: cat!.id,
+    ebayCategoryId: '155183',
+    ebayCategoryName: 'Test category',
+    aspects: [
+      { name: 'Brand', required: true, usage: 'REQUIRED', mode: 'FREE_TEXT', enabledForVariations: false, cardinality: 'SINGLE', values: [] },
+      { name: 'Size', required: false, usage: 'RECOMMENDED', mode: 'SELECTION_ONLY', enabledForVariations: true, cardinality: 'SINGLE', values: ['XS', 'S', 'M', 'L', 'XL', 'XXL'] },
+      { name: 'Colour', required: false, usage: 'RECOMMENDED', mode: 'FREE_TEXT', enabledForVariations: true, cardinality: 'SINGLE', values: [] },
+    ],
+    aspectsFetchedAt: new Date(),
+    sizeAspectName: 'Size',
+  });
+  const [band] = await db
+    .insert(channelDeliveryCosts)
+    .values({ companyId: COMPANY, channelId: rig.channelId, destination: 'GB', currency: 'GBP', kind: 'weight_band', maxWeightKg: '30.000', cost: '3.95', fulfilmentPolicyId: 'fp-test', policyHash: 'x' })
+    .returning();
+  await patchChannelConfig(rig.channelId, { locationKeys: { warehouse: { [w!.id]: `wh-test-${run}` }, supplier: {} } });
+  await ensureDefaultRules(rig.channelId);
+  const made: string[] = [];
+
+  const setStock = async (productId: string, units: number) => {
+    await db.delete(stockItems).where(eq(stockItems.productId, productId));
+    if (units > 0) {
+      await db.insert(stockItems).values(Array.from({ length: units }, () => ({ companyId: COMPANY, productId, warehouseId: w!.id, status: 'IN_STOCK' as const })));
+    }
+  };
+
+  return {
+    ...rig,
+    warehouseId: w!.id,
+    categoryId: cat!.id,
+    bandId: band!.id,
+    run,
+    product: async (o = {}) => {
+      const n = made.length + 1;
+      const [p] = await db
+        .insert(products)
+        .values({
+          companyId: COMPANY,
+          name: o.name ?? `eBay test hoodie ${run} ${n}`,
+          stockCode: o.stockCode === undefined ? `EBT-${run}-${n}` : o.stockCode,
+          brand: o.brand === undefined ? 'Gildan' : o.brand,
+          ean: '5012345678900',
+          weight: o.weight === undefined ? '0.500' : o.weight,
+          minSellingPrice: o.price ?? '19.99',
+          heroImageUrl: o.heroImageUrl === undefined ? 'https://img.example.com/hoodie.jpg' : o.heroImageUrl,
+          longDescription: 'A warm hoodie.',
+          categoryId: o.categoryId === undefined ? cat!.id : o.categoryId,
+          attributes: o.attributes ?? null,
+          groupId: o.groupId ?? null,
+          slug: `ebt-${run}-${n}-${randomUUID().slice(0, 4)}`,
+        })
+        .returning();
+      made.push(p!.id);
+      await setStock(p!.id, o.stock ?? 5);
+      return p!.id;
+    },
+    setStock,
+    include: async (level, refId, action = 'include') => {
+      const [row] = await db.insert(channelListingScopes).values({ companyId: COMPANY, channelId: rig.channelId, level, refId, action }).returning();
+      return row!.id;
+    },
+    cleanupListing: async () => {
+      if (made.length) {
+        const listings = await db.select({ id: ebayListings.id }).from(ebayListings).where(eq(ebayListings.channelId, rig.channelId));
+        if (listings.length) await db.delete(ebayListingItems).where(inArray(ebayListingItems.listingId, listings.map((l) => l.id)));
+        await db.delete(ebayListings).where(eq(ebayListings.channelId, rig.channelId));
+        await db.delete(productListingSettings).where(inArray(productListingSettings.productId, made));
+        await db.delete(stockItems).where(inArray(stockItems.productId, made));
+        await db.delete(products).where(inArray(products.id, made));
+      }
+      await db.delete(channelListingScopes).where(eq(channelListingScopes.channelId, rig.channelId));
+      await db.delete(channelListingRules).where(eq(channelListingRules.channelId, rig.channelId));
+      await db.delete(channelDeliveryCosts).where(eq(channelDeliveryCosts.channelId, rig.channelId));
+      await db.delete(ebayCategoryMap).where(eq(ebayCategoryMap.channelId, rig.channelId));
+      await rig.cleanup();
+      await db.delete(categories).where(eq(categories.id, cat!.id));
+      await db.delete(warehouses).where(eq(warehouses.id, w!.id));
+    },
+  };
+}
+
+export { patchChannelSettings };

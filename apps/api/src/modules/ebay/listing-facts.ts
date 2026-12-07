@@ -52,6 +52,8 @@ export interface ProductFacts {
   supplierSnapshotAgeHours: number | null;
   /** The supplier a drop-ship order would go to (priority, then id), with its cost. */
   bestSupplier: { supplierId: string; cost: number | null } | null;
+  /** Drop-ship suppliers mapped to the product, by priority, whether or not they have stock. */
+  dropshipSupplierIds: string[];
   /** VAT-inclusive price on this channel; null when not offered. */
   price: number | null;
   /** Cost ex VAT when known (landed cost, else the supplier's, else the expected next cost). */
@@ -170,6 +172,7 @@ export async function loadProductFacts(channelId: string, productIds: string[], 
         supplierFreeStock: a?.supplierFreeStock ?? 0,
         supplierSnapshotAgeHours: freshest ? (now.getTime() - freshest.getTime()) / 3_600_000 : null,
         bestSupplier: best ? { supplierId: best.supplierId, cost: num(best.cost) } : null,
+        dropshipSupplierIds: [...mySps].sort((a, b) => (a.priority ?? 100) - (b.priority ?? 100) || a.supplierId.localeCompare(b.supplierId)).map((x) => x.supplierId),
         price,
         cost: landed ?? (best ? num(best.cost) : null) ?? (num(p.expectedNextCost) && num(p.expectedNextCost)! > 0 ? num(p.expectedNextCost) : null),
         mode: (settings?.listingMode as ListingMode | null) ?? groupMode ?? 'auto',

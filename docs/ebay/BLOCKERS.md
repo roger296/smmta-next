@@ -18,3 +18,12 @@ One entry per item the unattended build could not resolve: id, section, what was
 - **Done instead:** the site profile defaults the service code to `UK_OtherCourier`, editable per channel (`settings.shippingServiceCode`); the client can list the valid codes from the Metadata API (`getShippingServices`). `getOffers` treats error 25713 as "no offers", and the rate-limit reset is read from `Retry-After`, else a 60-second pause. Each is marked `// UNVERIFIED`.
 - **Roger:** during the sandbox check, open Integrations → eBay and confirm the service code against eBay's list for the site; the sandbox smoke script (section 11) checks the rest.
 
+## B-4.1 Existing tests depend on file order (section 4)
+- **Found:** with the eBay test files added, Vitest's file order changed and existing tests in pricing, preorder, pools and interest failed. Each passes alone on a fresh database. Cause: seven test files insert the company's single `pricing_rules` row with `onConflictDoNothing` and never delete it, so the first file to run decides everyone's bands. The OpenRouter spend cap, 7-day email counts and the outbox behave the same way.
+- **Done instead:** the gate rule in CONTEXT.md (Baseline): every eBay test must pass in the full run, and every other failure must be in the baseline or pass alone on a fresh database. No existing test was changed.
+- **Roger:** make those tests set up and remove their own `pricing_rules` row (or use their own company id), and reset the spend log in `agent.service.test.ts`, on `main`.
+
+## B-4.2 Are uploaded images public on the admin host? (section 4)
+- **Assumed:** a product image stored as a relative `/uploads/...` path is sent to eBay as `ADMIN_BASE_URL` + path (`https://admin.cleverdeals.net/uploads/...`). Absolute `https://` addresses are sent as they are; `http://` addresses are dropped (Not ready if none is left).
+- **Roger:** check that `https://admin.cleverdeals.net/uploads/<file>` is reachable without signing in. If uploads are served from another host, change `publicImageBase()` in `apps/api/src/modules/ebay/listing-context.ts`.
+

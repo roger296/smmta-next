@@ -637,6 +637,21 @@ each gate in this build (they are environment hygiene, not code changes): today'
 with a frozen clock so they never refill (`sms.test.ts` fails on the second run otherwise).
 Turbo also passes no `JWT_SECRET` to tests, so tests that encrypt set `ENCRYPTION_KEY` themselves.
 
+**Order-dependent tests (found in section 4).** Vitest orders files by its cached results
+(previously failing files first), so adding test files changes the order, and several existing
+tests depend on what ran before them on the same database:
+- `pricing_rules`: seven test files each insert the company's single pricing row with
+  `onConflictDoNothing` and never delete it, so the first to run sets the bands for all
+  (pricing, preorder, pools, interest, inbound, notification and agent tests).
+- `llm_log` (the OpenRouter daily spend cap), `email_sends` over the last 7 days (the
+  deliverability check), unprocessed `domain_events` and contact counts accumulate across runs.
+
+So from section 4 on, a section's gate passes when: the typecheck errors are the baseline's 6;
+**every eBay test passes in the full run**; and every other failing test is either in the
+baseline list or passes when its file is run alone on a freshly created and migrated test
+database (each such check is recorded in the build log). The test database is recreated before
+each gate.
+
 Because `npm run gate` exits on the baseline typecheck failure, each section's gate is judged by
 running the same three workspaces with `--continue` and comparing against this list.
 

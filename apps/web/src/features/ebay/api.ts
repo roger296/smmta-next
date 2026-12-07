@@ -333,3 +333,209 @@ export function describePush(r: SaveResult): string {
       return `Saved here, but not sent to eBay: ${r.reason ?? 'unknown reason'}`;
   }
 }
+
+// ---- Section 4: scope, rules, listings, product panel -----------------------
+
+export type ScopeLevel = 'everything' | 'store' | 'supplier' | 'category' | 'brand' | 'group' | 'product';
+
+export interface ScopeEntryRow {
+  id: string;
+  level: ScopeLevel;
+  refId: string;
+  action: 'include' | 'exclude';
+  note: string | null;
+  isActive: boolean;
+  covers: number;
+}
+
+export interface ScopeEntryInput {
+  level: ScopeLevel;
+  refId: string;
+  action: 'include' | 'exclude';
+  note?: string | null;
+}
+
+export interface ScopePreview {
+  before: number;
+  after: number;
+  added: number;
+  removed: number;
+}
+
+export interface ListingRuleRow {
+  id: string;
+  name: string;
+  source: 'warehouse' | 'supplier';
+  minFreeStock: number;
+  maxPrice: string | null;
+  minPrice: string | null;
+  maxSnapshotAgeHours: string | null;
+  storeChannelId: string | null;
+  supplierId: string | null;
+  categoryId: string | null;
+  brand: string | null;
+  isActive: boolean;
+}
+
+export interface ListingRow {
+  id: string;
+  kind: 'single' | 'group';
+  productId: string | null;
+  groupId: string | null;
+  name: string | null;
+  stockCode: string | null;
+  status: string;
+  statusLabel: string;
+  ebayListingId: string | null;
+  ebayUrl: string | null;
+  lastError: string | null;
+  lastPublishedAt: string | null;
+  revisionsToday: number;
+  notReadyReasons: string[];
+  endReason: string | null;
+  quantity: number | null;
+  price: string | null;
+  lastSync: string | null;
+}
+
+export interface NotReadyGroup {
+  check: string;
+  count: number;
+  items: Array<{ productId: string | null; name: string | null; stockCode: string | null; reason: string; live: boolean }>;
+}
+
+export interface ProductPanel {
+  listingMode: 'auto' | 'always' | 'never' | null;
+  quantityCap: number | null;
+  stockBuffer: number | null;
+  listing: null | {
+    id: string;
+    status: string;
+    statusLabel: string;
+    ebayListingId: string | null;
+    ebayUrl: string | null;
+    notReadyReasons: string[];
+    lastError: string | null;
+    endReason: string | null;
+    quantity: number | null;
+    price: string | null;
+    sku: string | null;
+  };
+}
+
+export function useScopeEntries(channelId: string | undefined) {
+  return useQuery({ queryKey: ['ebay', 'scope', channelId], enabled: !!channelId, queryFn: () => apiFetch<ScopeEntryRow[]>(`/ebay/channels/${channelId}/scope`) });
+}
+
+export function useScopePreview(channelId: string) {
+  return useMutation<ScopePreview, Error, { add?: ScopeEntryInput[]; removeIds?: string[] }>({
+    mutationFn: (change) => apiFetch<ScopePreview>(`/ebay/channels/${channelId}/scope/preview`, { method: 'POST', body: change }),
+  });
+}
+
+export function useAddScopeEntry(channelId: string) {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, ScopeEntryInput>({
+    mutationFn: (entry) => apiFetch(`/ebay/channels/${channelId}/scope`, { method: 'POST', body: entry }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['ebay', 'scope', channelId] }),
+  });
+}
+
+export function useRemoveScopeEntry(channelId: string) {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, string>({
+    mutationFn: (entryId) => apiFetch(`/ebay/channels/${channelId}/scope/${entryId}`, { method: 'DELETE' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['ebay', 'scope', channelId] }),
+  });
+}
+
+export function useToggleScopeEntry(channelId: string) {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { entryId: string; isActive: boolean }>({
+    mutationFn: ({ entryId, isActive }) => apiFetch(`/ebay/channels/${channelId}/scope/${entryId}`, { method: 'PATCH', body: { isActive } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['ebay', 'scope', channelId] }),
+  });
+}
+
+export function useListingRules(channelId: string | undefined) {
+  return useQuery({ queryKey: ['ebay', 'rules', channelId], enabled: !!channelId, queryFn: () => apiFetch<ListingRuleRow[]>(`/ebay/channels/${channelId}/rules`) });
+}
+
+export function useSaveRule(channelId: string) {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id?: string; body: Record<string, unknown> }>({
+    mutationFn: ({ id, body }) => apiFetch(`/ebay/channels/${channelId}/rules${id ? `/${id}` : ''}`, { method: id ? 'PUT' : 'POST', body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['ebay', 'rules', channelId] }),
+  });
+}
+
+export function useEbayListings(channelId: string | undefined, filter: { status?: string; q?: string; page?: number }) {
+  return useQuery({
+    queryKey: ['ebay', 'listings', channelId, filter],
+    enabled: !!channelId,
+    queryFn: () => apiFetch<ListingRow[]>(`/ebay/channels/${channelId}/listings`, { searchParams: { ...filter } }),
+  });
+}
+
+export function useNotReady(channelId: string | undefined) {
+  return useQuery({ queryKey: ['ebay', 'not-ready', channelId], enabled: !!channelId, queryFn: () => apiFetch<NotReadyGroup[]>(`/ebay/channels/${channelId}/not-ready`) });
+}
+
+export function useEvaluateNow(channelId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ looked: number; queued: number; ended: number; notReady: number }, Error, void>({
+    mutationFn: () => apiFetch(`/ebay/channels/${channelId}/evaluate`, { method: 'POST', body: {} }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['ebay'] }),
+  });
+}
+
+export function useProductPanel(channelId: string | undefined, productId: string) {
+  return useQuery({
+    queryKey: ['ebay', 'product', channelId, productId],
+    enabled: !!channelId,
+    queryFn: () => apiFetch<ProductPanel>(`/ebay/channels/${channelId}/products/${productId}`),
+  });
+}
+
+export function useProductPanelActions(channelId: string, productId: string) {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: ['ebay'] });
+  return {
+    save: useMutation<unknown, Error, { listingMode?: 'auto' | 'always' | 'never' | null; quantityCap?: number | null; stockBuffer?: number | null }>({
+      mutationFn: (body) => apiFetch(`/ebay/channels/${channelId}/products/${productId}/settings`, { method: 'PUT', body }),
+      onSuccess: refresh,
+    }),
+    listNow: useMutation<{ outcome: string; reasons?: string[]; reason?: string }, Error, void>({
+      mutationFn: () => apiFetch(`/ebay/channels/${channelId}/products/${productId}/list-now`, { method: 'POST' }),
+      onSuccess: refresh,
+    }),
+    end: useMutation<{ outcome: string }, Error, void>({
+      mutationFn: () => apiFetch(`/ebay/channels/${channelId}/products/${productId}/end`, { method: 'POST' }),
+      onSuccess: refresh,
+    }),
+  };
+}
+
+export const SCOPE_LEVEL_LABELS: Record<ScopeLevel, string> = {
+  everything: 'Everything',
+  store: 'Store',
+  supplier: 'Supplier',
+  category: 'Category',
+  brand: 'Brand',
+  group: 'Product group',
+  product: 'Product',
+};
+
+export const NOT_READY_LABELS: Record<string, string> = {
+  sku: 'Stock code',
+  image: 'Image',
+  identifiers: 'Brand and barcode',
+  delivery_cost: 'Delivery cost',
+  category: 'Category and item specifics',
+  size: 'Size',
+  title: 'Title',
+  description: 'Description',
+  price: 'Price',
+  margin: 'Margin',
+  channel: 'eBay set-up',
+};
