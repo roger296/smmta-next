@@ -58,14 +58,15 @@ export async function upsertItemAndOffer(
   ch: EbayChannel,
   ctx: EbayCallContext,
   mode: GuardMode,
-  entity: { type: string; id: string },
+  /** `rev`: the listing's last publication, so content sent back to an earlier version gets new keys. */
+  entity: { type: string; id: string; rev?: string },
   c: Pick<ListingContent, 'sku' | 'inventoryItem' | 'offer' | 'hash' | 'quantity'>,
   knownOfferId: string | null,
 ): Promise<{ offerId: string | null; dryRun: boolean }> {
   const listing = getEbay(getEbayTokens()).listing;
   const log = (operation: string, key: string, request: unknown) => ({ channelId: ch.channel.id, accountId: ctx.accountId, api: 'inventory' as const, entityType: entity.type, entityId: entity.id, operation, key, request });
 
-  const item = await runLogged(log('createOrReplaceInventoryItem', `item:${ch.channel.id}:${c.sku}:${c.hash}:${c.quantity}`, c.inventoryItem), () => listing.createOrReplaceInventoryItem(ctx, c.sku, c.inventoryItem), {
+  const item = await runLogged(log('createOrReplaceInventoryItem', `item:${ch.channel.id}:${c.sku}:${c.hash}:${c.quantity}:${entity.rev ?? ''}`, c.inventoryItem), () => listing.createOrReplaceInventoryItem(ctx, c.sku, c.inventoryItem), {
     mode,
     // A PUT replaces the whole item: sending it again is safe.
     reconcile: async () => ({ done: false }),
@@ -92,7 +93,7 @@ export async function upsertItemAndOffer(
     if (created.status !== 'succeeded') return { offerId: null, dryRun: true };
     offerId = created.result.offerId;
   } else {
-    await runLogged(log('updateOffer', `offer:update:${offerId}:${c.hash}:${c.quantity}:${c.offer.pricingSummary?.price.value ?? ''}`, c.offer), () => listing.updateOffer(ctx, offerId!, c.offer), {
+    await runLogged(log('updateOffer', `offer:update:${offerId}:${c.hash}:${c.quantity}:${c.offer.pricingSummary?.price.value ?? ''}:${entity.rev ?? ''}`, c.offer), () => listing.updateOffer(ctx, offerId!, c.offer), {
       mode,
       reconcile: async () => ({ done: false }),
     });
@@ -118,6 +119,18 @@ async function markError(listing: ListingRow, err: Error, hash: string | null, c
       entityId: listing.id,
     });
   }
+}
+
+/**
+ * The part of a call's key that names the change being made. Content equal to
+ * what was last published keeps its old keys (a repeated job is skipped);
+ * content that differs names what it replaces and when that was published,
+ * so going back to an earlier version is a new change, while a retry after an
+ * unknown outcome (nothing recorded yet) keeps the same key.
+ */
+export function revisionKey(listing: Pick<ListingRow, 'publishedHash' | 'lastPublishedAt'>, hash: string): string {
+  if (!listing.publishedHash || listing.publishedHash === hash) return '';
+  return `from-${listing.publishedHash}-${listing.lastPublishedAt?.toISOString() ?? ''}`;
 }
 
 export async function publishListing(listingId: string): Promise<PublishOutcome> {
@@ -178,7 +191,7 @@ export async function publishListing(listingId: string): Promise<PublishOutcome>
   }
   const c = built.content;
   try {
-    const { offerId, dryRun } = await upsertItemAndOffer(ch, ctx, mode, { type: 'ebay_listing', id: listing.id }, c, item?.offerId ?? null);
+    const { offerId, dryRun } = await upsertItemAndOffer(ch, ctx, mode, { type: 'ebay_listing', id: listing.id, rev: revisionKey(listing, c.hash) }, c, item?.offerId ?? null);
     if (dryRun || !offerId) {
       await runLogged(
         { channelId: ch.channel.id, accountId: ctx.accountId, api: 'inventory', entityType: 'ebay_listing', entityId: listing.id, operation: 'publishOffer', key: `publish:dry:${listing.id}:${c.hash}`, request: { sku: c.sku } },
@@ -189,7 +202,7 @@ export async function publishListing(listingId: string): Promise<PublishOutcome>
       return 'dry_run';
     }
     const published = await runLogged<{ listingId: string }>(
-      { channelId: ch.channel.id, accountId: ctx.accountId, api: 'inventory', entityType: 'ebay_listing', entityId: listing.id, operation: 'publishOffer', key: `publish:${offerId}:${c.hash}:${listing.endedAt?.toISOString() ?? ''}`, request: { offerId } },
+      { channelId: ch.channel.id, accountId: ctx.accountId, api: 'inventory', entityType: 'ebay_listing', entityId: listing.id, operation: 'publishOffer', key: `publish:${offerId}:${c.hash}:${listing.endedAt?.toISOString() ?? ''}:${revisionKey(listing, c.hash)}`, request: { offerId } },
       () => ebay.publishOffer(ctx, offerId),
       {
         mode,
@@ -330,7 +343,7 @@ export async function publishGroup(listing: ListingRow, ch: EbayChannel, mode: G
     let dryRun = false;
     for (const v of plan.variants) {
       const known = current.find((i) => i.productId === v.productId)?.offerId ?? null;
-      const out = await upsertItemAndOffer(ch, ctx, mode, { type: 'ebay_listing', id: listing.id }, v.content, known);
+      const out = await upsertItemAndOffer(ch, ctx, mode, { type: 'ebay_listing', id: listing.id, rev: revisionKey(listing, plan.hash) }, v.content, known);
       if (out.dryRun || !out.offerId) dryRun = true;
       else offers.set(v.productId, out.offerId);
     }
@@ -344,7 +357,7 @@ export async function publishGroup(listing: ListingRow, ch: EbayChannel, mode: G
       });
     }
     // 3. The group record (variants, shared and varying specifics, pictures by colour).
-    const g = await runLogged(log('createOrReplaceInventoryItemGroup', `group:${key}:${plan.hash}`, plan.group), () => ebay.createOrReplaceInventoryItemGroup(ctx, key, plan.group), { mode, reconcile: async () => ({ done: false }) });
+    const g = await runLogged(log('createOrReplaceInventoryItemGroup', `group:${key}:${plan.hash}:${revisionKey(listing, plan.hash)}`, plan.group), () => ebay.createOrReplaceInventoryItemGroup(ctx, key, plan.group), { mode, reconcile: async () => ({ done: false }) });
     if (g.status === 'dry_run' || dryRun) {
       await runLogged(log('publishOfferByInventoryItemGroup', `publishgroup:dry:${key}:${plan.hash}`, { key }), async () => null, { mode });
       await db.update(ebayListings).set({ lastError: 'Dry run: nothing was sent to eBay', updatedAt: new Date() }).where(eq(ebayListings.id, listing.id));
@@ -353,7 +366,7 @@ export async function publishGroup(listing: ListingRow, ch: EbayChannel, mode: G
     // 4. Publish by group.
     const firstSku = plan.variants[0]!.content.sku;
     const published = await runLogged<{ listingId: string }>(
-      log('publishOfferByInventoryItemGroup', `publishgroup:${key}:${plan.hash}:${listing.endedAt?.toISOString() ?? ''}`, { key }),
+      log('publishOfferByInventoryItemGroup', `publishgroup:${key}:${plan.hash}:${listing.endedAt?.toISOString() ?? ''}:${revisionKey(listing, plan.hash)}`, { key }),
       () => ebay.publishOfferByInventoryItemGroup(ctx, key),
       {
         mode,

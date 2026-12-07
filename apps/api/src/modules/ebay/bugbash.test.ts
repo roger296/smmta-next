@@ -178,3 +178,23 @@ describe('bug bash: inbox', () => {
     }
   });
 });
+
+describe('bug bash: listings', () => {
+  it('content changed and then changed back is sent back to eBay', async () => {
+    const { products } = await import('../../db/schema/index.js');
+    const p = await r.product({ stock: 5, attributes: { size: 'L' }, name: `Revert hoodie ${r.run}` });
+    await r.include('product', p);
+    const cycle = async () => {
+      await evaluateChannel(await loadEbayChannel(r.channelId), { productIds: [p] });
+      const [l] = await getDb().select().from(ebayListings).where(and(eq(ebayListings.channelId, r.channelId), eq(ebayListings.productId, p)));
+      if (l!.status === 'queued') await publishListing(l!.id);
+      const [item] = await getDb().select().from(ebayListingItems).where(eq(ebayListingItems.listingId, l!.id));
+      return r.fake.inventoryItems.get(item!.sku)!.product!.title;
+    };
+    expect(await cycle()).toContain(`Revert hoodie ${r.run}`);
+    await getDb().update(products).set({ name: `Edited hoodie ${r.run}`, updatedAt: new Date() }).where(eq(products.id, p));
+    expect(await cycle()).toContain(`Edited hoodie ${r.run}`);
+    await getDb().update(products).set({ name: `Revert hoodie ${r.run}`, updatedAt: new Date() }).where(eq(products.id, p));
+    expect(await cycle()).toContain(`Revert hoodie ${r.run}`);
+  });
+});
