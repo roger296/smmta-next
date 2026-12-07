@@ -56,7 +56,8 @@ export async function loadEngineContext(ch: EbayChannel, now: Date = new Date())
   return {
     channel: ch,
     scope: await loadScopeEntries(ch.channel.id),
-    rules: await loadRules(ch.channel.id),
+    // A drop-ship rule with no snapshot age of its own uses the channel's (B8).
+    rules: (await loadRules(ch.channel.id)).map((r) => (r.source === 'supplier' && r.maxSnapshotAgeHours === null ? { ...r, maxSnapshotAgeHours: ch.settings.maxSnapshotAgeHours } : r)),
     deliveryRows: await loadDeliveryRows(ch.channel.id, ch.profile.homeCountry),
     categoryMaps: new Map<string, CategoryMapRow>(maps.map((m) => [m.categoryId, m])),
     locationKeys: locationKeysOf(ch),
