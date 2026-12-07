@@ -558,3 +558,19 @@ export function useSaveGroupMode(channelId: string, groupId: string) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['ebay', 'group', channelId, groupId] }),
   });
 }
+
+// ---- Section 6: sync now --------------------------------------------------------
+
+export function useSyncListing(channelId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ calls: number; skusSent: number; refused?: string; waitingForTomorrow: number }, Error, string>({
+    mutationFn: (listingId) => apiFetch(`/ebay/channels/${channelId}/listings/${listingId}/sync`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['ebay'] }),
+  });
+}
+
+export function describeSync(r: { calls: number; skusSent: number; refused?: string; waitingForTomorrow: number }): string {
+  if (r.refused) return `Not sent: ${r.refused}`;
+  if (r.skusSent === 0 && r.waitingForTomorrow === 0) return 'eBay already matches.';
+  return `Sent ${r.skusSent} update${r.skusSent === 1 ? '' : 's'} to eBay${r.waitingForTomorrow ? `; ${r.waitingForTomorrow} wait for tomorrow (eBay's daily revision limit)` : ''}.`;
+}

@@ -4,7 +4,7 @@
  * by production code.
  */
 import { randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { getDb } from '../../config/database.js';
 import { resetEnvForTests } from '../../config/env.js';
 import { channelAccounts, channels } from '../../db/schema/index.js';
@@ -77,6 +77,7 @@ export async function connectAccount(channelId: string, auth: FakeEbayAuth): Pro
 
 /** The whole rig: fakes, a channel and a connected account. */
 export async function makeEbayRig(opts: { settings?: Record<string, unknown>; paused?: boolean } = {}): Promise<EbayTestRig> {
+  const startedAt = new Date(Date.now() - 1000);
   const { fake, auth } = installFakes();
   const channelId = await makeEbayChannel(opts);
   const accountId = await connectAccount(channelId, auth);
@@ -88,6 +89,8 @@ export async function makeEbayRig(opts: { settings?: Record<string, unknown>; pa
     channel: () => loadEbayChannel(channelId),
     cleanup: async () => {
       const db = getDb();
+      // Leave the outbox as we found it: nothing dispatches these in tests.
+      await db.execute(sql`DELETE FROM domain_events WHERE (event_type LIKE 'ebay.%' OR event_type = 'stock.level_changed') AND created_at >= ${startedAt} AND processed_at IS NULL`);
       await db.delete(channels).where(eq(channels.id, channelId));
       await db.delete(channelAccounts).where(inArray(channelAccounts.id, [accountId]));
     },

@@ -47,6 +47,7 @@ import {
   suppliers,
 } from '../db/schema/index.js';
 import { resolveConnector } from '../integrations/suppliers/registry.js';
+import { emitStockLevelChanged } from '../shared/events/stock-level.js';
 import { SupplierAuthError } from '../integrations/suppliers/errors.js';
 import type { SupplierConnector, SupplierStockSnapshot } from '../integrations/suppliers/types.js';
 
@@ -291,11 +292,13 @@ async function pollOneSupplier(
       }
       // Persist this chunk's snapshots before moving on — a later
       // chunk's failure can't lose this work.
+      const stockChanged: string[] = [];
       for (const s of result) {
         const m = skuToMapping.get(s.supplierSku);
         if (!m) continue;
         seen.add(s.supplierSku);
         if (s.stockQty === null && s.costGbp === null) {
+          if (m.lastKnownStock !== null) stockChanged.push(m.productId);
           await db
             .update(supplierProducts)
             .set({
@@ -307,6 +310,7 @@ async function pollOneSupplier(
             .where(eq(supplierProducts.id, m.id));
           continue;
         }
+        if (m.lastKnownStock !== s.stockQty) stockChanged.push(m.productId);
         await db
           .update(supplierProducts)
           .set({
@@ -339,7 +343,10 @@ async function pollOneSupplier(
             updatedAt: new Date(),
           })
           .where(eq(supplierProducts.id, m.id));
+        if (m.lastKnownStock !== null) stockChanged.push(m.productId);
       }
+      // Other channels (eBay) follow supplier stock: tell them which products moved.
+      if (stockChanged.length) await db.transaction((tx) => emitStockLevelChanged(tx, stockChanged, 'supplier_poll'));
       chunksOk++;
     }
 

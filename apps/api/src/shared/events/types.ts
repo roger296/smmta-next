@@ -67,6 +67,10 @@ export const DOMAIN_EVENT_TYPES = [
   'ebay.notification_received',
   // eBay: the listing engine wants a listing created, changed or ended.
   'ebay.listing_publish_requested',
+  // Free stock of these products may have fallen (a checkout reservation, an
+  // allocation, a write-off, a supplier poll). Emitted, never computed, so the
+  // paths that change stock stay fast; consumers work out what changed.
+  'stock.level_changed',
 ] as const;
 
 export type DomainEventType = (typeof DOMAIN_EVENT_TYPES)[number];

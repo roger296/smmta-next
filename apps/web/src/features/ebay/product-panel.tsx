@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
-import { useProductPanel, useProductPanelActions, type ProductPanel } from './api';
+import { describeSync, useProductPanel, useProductPanelActions, useSyncListing, type ProductPanel } from './api';
 import { useEbayChannel } from './channel-picker';
 
 export function ProductPanelView({
@@ -16,12 +16,14 @@ export function ProductPanelView({
   onSave,
   onListNow,
   onEnd,
+  onSync,
   busy,
 }: {
   data: ProductPanel;
   onSave: (v: { listingMode: 'auto' | 'always' | 'never' | null; quantityCap: number | null }) => void;
   onListNow: () => void;
   onEnd: () => void;
+  onSync?: () => void;
   busy?: boolean;
 }) {
   const [mode, setMode] = React.useState<'auto' | 'always' | 'never'>(data.listingMode ?? 'auto');
@@ -68,6 +70,11 @@ export function ProductPanelView({
         <Button variant="outline" disabled={busy} onClick={onListNow}>
           List now
         </Button>
+        {live && onSync ? (
+          <Button variant="outline" disabled={busy} onClick={onSync}>
+            Sync now
+          </Button>
+        ) : null}
         {live ? (
           <Button variant="destructive" disabled={busy} onClick={onEnd}>
             End listing
@@ -83,6 +90,7 @@ export function EbayProductPanel({ productId }: { productId: string }) {
   const { channel } = useEbayChannel();
   const panel = useProductPanel(channel?.channelId, productId);
   const actions = useProductPanelActions(channel?.channelId ?? '', productId);
+  const sync = useSyncListing(channel?.channelId ?? '');
   const { toast } = useToast();
   if (!channel) return <p className="text-sm">No eBay channel is set up.</p>;
   if (!panel.data) return <p className="text-sm">Loading…</p>;
@@ -104,6 +112,7 @@ export function EbayProductPanel({ productId }: { productId: string }) {
               onError: (e) => toast({ title: 'Not listed', description: e.message, variant: 'destructive' }),
             })
           }
+          onSync={panel.data.listing ? () => sync.mutate(panel.data!.listing!.id, { onSuccess: (r) => toast({ title: describeSync(r) }) }) : undefined}
           onEnd={() => actions.end.mutate(undefined, { onSuccess: (r) => toast({ title: r.outcome === 'ended' ? 'Listing ended' : `Listing: ${r.outcome}` }) })}
         />
       </CardContent>

@@ -1,0 +1,2 @@
+ALTER TABLE "ebay_listing_items" ADD COLUMN "push_requested_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "ebay_listing_items_push_idx" ON "ebay_listing_items" USING btree ("channel_id","push_requested_at");

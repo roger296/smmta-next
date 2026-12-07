@@ -14,6 +14,9 @@
  *   PUT    /products/:productId/settings  listing mode, quantity cap, stock buffer
  *   POST   /products/:productId/list-now  evaluate (rules not consulted) and publish at once
  *   POST   /products/:productId/end       set the mode to Never and end at once
+ *   POST   /listings/:listingId/sync      send this listing's quantities and prices now
+ *   POST   /sync                          the reconcile now, for every live listing
+ *   GET    /drift                         the last nightly check's report
  *   GET    /groups/:groupId               the group page's eBay panel (mode, listings)
  *   PUT    /groups/:groupId/settings      group-level listing mode
  */
@@ -29,6 +32,7 @@ import { STATE_LABELS, type ListingState } from './lifecycle.js';
 import { loadEngineContext } from './listing-context.js';
 import { publishListing } from './publish.service.js';
 import { RulesService, ScopeService, ScopeValidationError } from './scope.service.js';
+import { reconcile } from './stock-sync.service.js';
 import { SCOPE_LEVELS } from './scope.js';
 
 const chParams = z.object({ id: z.string().uuid() });
@@ -322,5 +326,22 @@ export async function ebayListingRoutes(app: FastifyInstance): Promise<void> {
       .values({ groupId, channelId: id, listingMode })
       .onConflictDoUpdate({ target: [productGroupChannels.groupId, productGroupChannels.channelId], set: { listingMode, deletedAt: null, updatedAt: new Date() } });
     return { success: true, data: { listingMode } };
+  });
+
+  // ---- Sync now and the drift report ------------------------------------------
+  app.post('/ebay/channels/:id/listings/:listingId/sync', async (req) => {
+    const { id } = chParams.parse(req.params);
+    const { listingId } = z.object({ listingId: z.string().uuid() }).parse(req.params);
+    return { success: true, data: await reconcile(id, { listingIds: [listingId] }) };
+  });
+
+  app.post('/ebay/channels/:id/sync', async (req) => {
+    const { id } = chParams.parse(req.params);
+    return { success: true, data: await reconcile(id) };
+  });
+
+  app.get('/ebay/channels/:id/drift', async (req) => {
+    const ch = await loadEbayChannel(chParams.parse(req.params).id);
+    return { success: true, data: (ch.channel.config?.driftReport as object | undefined) ?? null };
   });
 }

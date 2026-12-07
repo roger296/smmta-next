@@ -228,6 +228,8 @@ export const ebayListingItems = pgTable(
     lastPushedPrice: decimal('last_pushed_price', { precision: 10, scale: 2 }),
     currency: varchar('currency', { length: 3 }).notNull(),
     lastPushedAt: timestamp('last_pushed_at', { withTimezone: true }),
+    /** Set when stock may have fallen; the next push pass clears it. Merges bursts into one pass. */
+    pushRequestedAt: timestamp('push_requested_at', { withTimezone: true }),
     /** pending, active, removed */
     state: varchar('state', { length: 12 }).notNull().default('pending'),
     ...auditTimestamps,
@@ -236,5 +238,6 @@ export const ebayListingItems = pgTable(
     ebayListingItemsSkuUnq: uniqueIndex('ebay_listing_items_channel_sku_unq').on(t.channelId, t.sku).where(sql`state <> 'removed'`),
     ebayListingItemsProductUnq: uniqueIndex('ebay_listing_items_channel_product_unq').on(t.channelId, t.productId).where(sql`state <> 'removed'`),
     ebayListingItemsListingIdx: index('ebay_listing_items_listing_idx').on(t.listingId),
+    ebayListingItemsPushIdx: index('ebay_listing_items_push_idx').on(t.channelId, t.pushRequestedAt),
   }),
 );

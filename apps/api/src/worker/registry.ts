@@ -38,6 +38,8 @@ export const HANDLER_QUEUES = [
   'ebay-notification-process',
   // eBay: create, change or end one listing.
   'ebay-listing-publish',
+  // eBay: send quantities that fell for the products of a stock.level_changed event.
+  'ebay-stock-push',
 ] as const;
 
 export type HandlerQueue = (typeof HANDLER_QUEUES)[number];
@@ -75,6 +77,8 @@ export const EVENT_HANDLERS: Partial<Record<DomainEventType, HandlerQueue[]>> = 
   // eBay integration: a stored webhook event is processed by topic.
   'ebay.notification_received': ['ebay-notification-process'],
   'ebay.listing_publish_requested': ['ebay-listing-publish'],
+  // Free stock may have fallen: eBay is told within the minute (modules/ebay).
+  'stock.level_changed': ['ebay-stock-push'],
 };
 
 /**
@@ -161,6 +165,8 @@ export const RETRY_POLICY: Record<string, { retryLimit: number; retryDelay: numb
   // Safe to retry: every eBay call is keyed in ebay_sync_log, and an ambiguous
   // one is read back before it is repeated.
   'ebay-listing-publish': { retryLimit: 6, retryDelay: 60 },
+  // Absolute quantities: resending is harmless; marks stay until a pass succeeds.
+  'ebay-stock-push': { retryLimit: 5, retryDelay: 30 },
 };
 
 export const DEFAULT_RETRY = { retryLimit: 3, retryDelay: 15 } as const;

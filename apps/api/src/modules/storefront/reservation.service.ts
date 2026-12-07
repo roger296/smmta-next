@@ -33,6 +33,7 @@ import {
   type ReservationSupplierLine,
 } from '../../db/schema/index.js';
 import { emitDomainEvent } from '../../shared/events/emit.js';
+import { emitStockLevelChanged } from '../../shared/events/stock-level.js';
 import { OrderHoldService } from '../orders/order-hold.service.js';
 import { bestSupplierAvailable, pickSupplierForProduct } from '../suppliers/pick-supplier.js';
 import type { DeliveryQuote } from '../../db/schema/index.js';
@@ -249,6 +250,10 @@ export class ReservationService {
           stockItemIds: [],
         });
       }
+
+      // Warehouse units just left free stock: other channels (eBay) may need
+      // to show less. One insert; the work happens in the worker.
+      await emitStockLevelChanged(tx, lines.filter((l) => l.source === 'WAREHOUSE').map((l) => l.productId), 'reservation');
 
       // Quoted from where each line actually ships from, and kept with the
       // reservation so the order is committed with exactly this charge.

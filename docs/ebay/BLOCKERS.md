@@ -20,7 +20,8 @@ One entry per item the unattended build could not resolve: id, section, what was
 
 ## B-4.1 Existing tests depend on file order (section 4)
 - **Found:** with the eBay test files added, Vitest's file order changed and existing tests in pricing, preorder, pools and interest failed. Each passes alone on a fresh database. Cause: seven test files insert the company's single `pricing_rules` row with `onConflictDoNothing` and never delete it, so the first file to run decides everyone's bands. The OpenRouter spend cap, 7-day email counts and the outbox behave the same way.
-- **Done instead:** the gate rule in CONTEXT.md (Baseline): every eBay test must pass in the full run, and every other failure must be in the baseline or pass alone on a fresh database. No existing test was changed.
+- **Also:** `image-upload.routes.test.ts` needs products seeded by `product.routes.test.ts`; on a fresh database it fails alone, and passes once that file has run.
+- **Done instead:** the gate rule in CONTEXT.md (Baseline): every eBay test must pass in the full run, and every other failure must be in the baseline or pass alone on a fresh database (or, for the image upload test, after its seed). No existing test was changed.
 - **Roger:** make those tests set up and remove their own `pricing_rules` row (or use their own company id), and reset the spend log in `agent.service.test.ts`, on `main`.
 
 ## B-4.2 Are uploaded images public on the admin host? (section 4)

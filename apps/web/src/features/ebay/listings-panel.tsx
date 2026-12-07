@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
-import { NOT_READY_LABELS, useEbayListings, useEvaluateNow, useNotReady, type ListingRow, type NotReadyGroup } from './api';
+import { NOT_READY_LABELS, describeSync, useEbayListings, useEvaluateNow, useNotReady, useSyncListing, type ListingRow, type NotReadyGroup } from './api';
 import { ChannelPicker, useEbayChannel } from './channel-picker';
 
 const STATUSES = [
@@ -24,7 +24,7 @@ const STATUSES = [
 
 const variantFor = (status: string) => (status === 'error' ? 'destructive' : status === 'active' ? 'default' : status === 'ended' || status === 'not_eligible' ? 'outline' : 'secondary');
 
-export function ListingsTable({ rows }: { rows: ListingRow[] }) {
+export function ListingsTable({ rows, onSync, busy }: { rows: ListingRow[]; onSync?: (listingId: string) => void; busy?: boolean }) {
   if (rows.length === 0) return <p className="text-sm text-[var(--color-muted-foreground)]">No listings match.</p>;
   return (
     <table className="w-full text-sm">
@@ -59,7 +59,12 @@ export function ListingsTable({ rows }: { rows: ListingRow[] }) {
             <td>{r.price ? `£${r.price}` : '—'}</td>
             <td>{r.lastSync ? new Date(r.lastSync).toLocaleString('en-GB') : '—'}</td>
             <td className="text-[var(--color-destructive)]">{r.lastError ?? (r.status === 'not_ready' ? r.notReadyReasons[0] : r.status === 'ended' ? r.endReason : '')}</td>
-            <td className="text-right">
+            <td className="space-x-2 text-right">
+              {onSync && r.ebayListingId && r.status !== 'ended' ? (
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => onSync(r.id)}>
+                  Sync now
+                </Button>
+              ) : null}
               {r.ebayUrl ? (
                 <a href={r.ebayUrl} target="_blank" rel="noreferrer" className="text-sm underline">
                   Open on eBay
@@ -109,6 +114,7 @@ export function ListingsPanel() {
   const [q, setQ] = React.useState('');
   const listings = useEbayListings(channel?.channelId, { status: status || undefined, q: q || undefined });
   const evaluate = useEvaluateNow(channel?.channelId ?? '');
+  const sync = useSyncListing(channel?.channelId ?? '');
   const { toast } = useToast();
   if (!channel) return <p className="text-sm">No eBay channel is set up.</p>;
   return (
@@ -133,7 +139,7 @@ export function ListingsPanel() {
           Check now
         </Button>
       </div>
-      <ListingsTable rows={listings.data ?? []} />
+      <ListingsTable rows={listings.data ?? []} busy={sync.isPending} onSync={(id) => sync.mutate(id, { onSuccess: (r) => toast({ title: describeSync(r) }), onError: (e) => toast({ title: 'Not synced', description: e.message, variant: 'destructive' }) })} />
     </div>
   );
 }

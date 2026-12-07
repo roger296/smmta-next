@@ -259,9 +259,9 @@ export async function publishListing(listingId: string): Promise<PublishOutcome>
 }
 
 /** The revision counter for the listing's calendar day in the site's time zone (section 6 enforces the limit). */
-export function bumpRevision(listing: Pick<ListingRow, 'revisionsDay' | 'revisionsToday'>, now: Date, timeZone: string): { revisionsDay: string; revisionsToday: number } {
+export function bumpRevision(listing: Pick<ListingRow, 'revisionsDay' | 'revisionsToday'>, now: Date, timeZone: string, count = 1): { revisionsDay: string; revisionsToday: number } {
   const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-  return listing.revisionsDay === day ? { revisionsDay: day, revisionsToday: listing.revisionsToday + 1 } : { revisionsDay: day, revisionsToday: 1 };
+  return listing.revisionsDay === day ? { revisionsDay: day, revisionsToday: listing.revisionsToday + count } : { revisionsDay: day, revisionsToday: count };
 }
 
 export async function liveListingForProduct(channelId: string, productId: string): Promise<ListingRow | undefined> {
@@ -389,7 +389,8 @@ export async function publishGroup(listing: ListingRow, ch: EbayChannel, mode: G
           outOfStockSince: status === 'out_of_stock' ? (listing.outOfStockSince ?? now) : null,
           endedAt: null,
           endReason: null,
-          ...bumpRevision(listing, now, ch.profile.timeZone),
+          // Every variation revised counts against the listing.
+          ...bumpRevision(listing, now, ch.profile.timeZone, Math.max(1, plan.variants.length + leaving.length)),
           updatedAt: now,
         })
         .where(eq(ebayListings.id, listing.id));

@@ -93,3 +93,24 @@ describe('ProductPanelView', () => {
     expect(onEnd).toHaveBeenCalled();
   });
 });
+
+describe('Sync now', () => {
+  it('is offered on live listings only', () => {
+    const onSync = vi.fn();
+    const base = { kind: 'single' as const, productId: 'p', groupId: null, name: 'N', stockCode: 'S', lastError: null, lastPublishedAt: null, revisionsToday: 0, notReadyReasons: [], endReason: null, quantity: 1, price: '1.00', lastSync: null, ebayUrl: null };
+    render(
+      <ListingsTable
+        onSync={onSync}
+        rows={[
+          { ...base, id: 'live', status: 'active', statusLabel: 'Active', ebayListingId: '1' },
+          { ...base, id: 'ended', status: 'ended', statusLabel: 'Ended', ebayListingId: '2' },
+          { ...base, id: 'queued', status: 'queued', statusLabel: 'Queued', ebayListingId: null },
+        ]}
+      />,
+    );
+    const buttons = screen.getAllByRole('button', { name: 'Sync now' });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    expect(onSync).toHaveBeenCalledWith('live');
+  });
+});

@@ -2,6 +2,8 @@ import { eq, and, isNull, sql, count, asc, inArray, ilike } from 'drizzle-orm';
 import { getDb, getPool } from '../../config/database.js';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { stockItems, products } from '../../db/schema/index.js';
+import { emitStockLevelChanged } from '../../shared/events/stock-level.js';
+import type { DbTx } from '../../shared/events/emit.js';
 import * as schema from '../../db/schema/index.js';
 import { LucaGLService } from '../../integrations/luca/luca-gl.service.js';
 import type { StockAdjustmentInput, StockTransferInput, StockItemQueryInput, StockReportQueryInput } from './stock-item.schema.js';
@@ -210,6 +212,7 @@ export class StockItemService {
         });
       }
 
+      await emitStockLevelChanged(txDb as unknown as DbTx, [input.productId], input.type === 'ADD' ? 'adjustment_add' : 'adjustment_remove');
       await client.query('COMMIT');
       return { adjustmentId, type: input.type, quantity: input.quantity, totalValue };
     } catch (err) {
@@ -311,6 +314,9 @@ export class StockItemService {
         .where(and(eq(stockItems.id, item.id), eq(stockItems.status, 'IN_STOCK')));
       allocated += result.rowCount ?? 0;
     }
+    // The units are updated one by one with no transaction of their own, so the
+    // event is written straight after (inside the caller's, if it has one).
+    if (allocated > 0) await this.db.transaction((tx) => emitStockLevelChanged(tx, [productId], 'allocation'));
 
     return { allocated, requested: quantity, shortfall: quantity - allocated };
   }
