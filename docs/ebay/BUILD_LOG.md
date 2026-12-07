@@ -80,3 +80,25 @@ Tests: 19 added in the API (band edges and reasons, validation, supplier prefill
 Bug-fix pass: 1 found, 1 fixed with its test: policy names were cut at 64 characters, so two suppliers with long names sharing their first 64 characters got the same name; eBay refuses the second, and the timeout reconcile (which finds a policy by name) could have given one supplier's listings the other's postage policy. Names now end with the row's short id.
 Commit: 96db192
 
+## Section 4 - Listing scope, rules and single listings - DONE 2026-12-07T09:37:11Z
+Built:
+- Migration 0062_ebay_listings: channel_listing_scopes, channel_listing_rules (seed_key for the defaults), product_group_channels, product_listing_settings, ebay_listings, ebay_listing_items (the SKU map; one live listing per SKU and per product)
+- Pure modules: scope.ts (precedence resolver), rules.ts (rules, hysteresis, DEFAULT_RULES), readiness.ts, lifecycle.ts (state machine), quantity.ts (the formula, used for the first quantity), content.ts (title cut, HTML sanitising, https images, GTIN, item specifics)
+- listing-facts.ts (batched facts: availability, channel price mirroring getChannelPrice, storefront membership mirroring the storefronts' rule, supplier snapshot age, modes, duplicate stock codes), listing-context.ts, listing-engine.ts (decideSingle, buildSingleContent, contentSource), scope.service.ts (CRUD, batched scope facts, preview, coverage, default rules, rules CRUD), evaluate.service.ts (ebay-listing-evaluate), publish.service.ts (ebay-listing-publish), listing.routes.ts
+- Domain event ebay.listing_publish_requested -> queue ebay-listing-publish; scheduled ebay-listing-evaluate at :05; bootstrap seeds the two default rules (no scope entries)
+- Admin: Scope and rules (preview before save), Listings (status filter, search, Check now, Open on eBay), Not ready (grouped by reason), eBay tab on the product page (mode, cap, List now, End listing)
+Decisions taken:
+- Product-level listing mode, quantity cap and stock buffer live in a new table, product_listing_settings, not on product_channels as SPEC says: a product_channels row for eBay would make a product with no other rows "offered only on other channels" and take it off every storefront (runbook D4).
+- Default rules are seeded by the bootstrap script (idempotent on seed_key), not by the migration, so a person's later edits or deletions are never overwritten.
+- Hysteresis covers stock thresholds and supplier snapshot age; price, narrowing filters, scope and mode still end a live listing.
+- "List now" evaluates the product with the rules skipped (scope, Never, stock and readiness still apply) and publishes at once. "End listing" sets the mode to Never and ends at once, so the next hourly run does not list it again.
+- A live listing that becomes Not ready (an image removed, a mapping changed) stays live with the reasons shown; its content is not revised until it is ready again.
+- A listing in Error is retried only when its content changes or a person presses List now; eBay refusing the same content each hour would only add errors.
+- The incremental pass watches out-of-stock (30-day end) and queued listings plus anything changed; active unchanged listings are not looked at. A change to scope, rules, a category map or a delivery cost makes the run a full pass; the full pass also runs at 02:00 site time.
+- Listing content is hashed without quantity and price (the stock sync carries those), so a stock change never counts as a revision.
+- Relative image paths are made absolute against ADMIN_BASE_URL (BLOCKERS B-4.2). Warehouse listings use the first warehouse location key.
+- Listing links come from a new site-profile field, viewItemUrlBase.
+Tests: 118 added in the API (98 pure: scope table with every level and every tie, rules, hysteresis, every readiness reason, state machine, content; 20 integration: scope in and out, store membership and a new store, preview equals save, Always, Never, group mode with product override, hysteresis to zero, unchanged / changed / nightly, 30 days out of stock, Not ready reasons, publish twice, ambiguous create, refusal to Error, dry-run, refused and paused, price and currency, refused revision then out of scope) and 7 in the admin; gate: typecheck baseline (6); all eBay tests pass in the full run; 17 failures elsewhere, all either baseline (spend cap) or order-dependent and passing alone on a fresh database (pools.routes, interest, preorder, pricing: each 100% alone; BLOCKERS B-4.1); web tests pass (171); 0 skipped
+Bug-fix pass: 3 found, 3 fixed with tests: (1) a live listing whose revision eBay refused (status Error) was treated as not live, so leaving scope only marked it not eligible and the listing stayed up on eBay unmaintained; (2) with no stock anywhere a warehouse-only product's source flipped to "supplier", making its delivery cost unresolvable, so the listing never showed Out of stock and the 30-day end could not start; (3) the evaluate job used the en-GB locale literal for date formatting, caught by the site-literal test.
+Commit: 85b8243
+
