@@ -72,6 +72,7 @@ import { Route as AuthedXExtPageRouteImport } from './routes/_authed/x/$ext.$pag
 import { Route as AuthedMessagingContactsIdRouteImport } from './routes/_authed/messaging/contacts/$id'
 import { Route as AuthedMessagingCampaignsIdRouteImport } from './routes/_authed/messaging/campaigns/$id'
 import { Route as AuthedIntegrationsEbayScopeRouteImport } from './routes/_authed/integrations/ebay/scope'
+import { Route as AuthedIntegrationsEbayOrderErrorsRouteImport } from './routes/_authed/integrations/ebay/order-errors'
 import { Route as AuthedIntegrationsEbayNotReadyRouteImport } from './routes/_authed/integrations/ebay/not-ready'
 import { Route as AuthedIntegrationsEbayListingsRouteImport } from './routes/_authed/integrations/ebay/listings'
 import { Route as AuthedIntegrationsEbayDeliveryCostsRouteImport } from './routes/_authed/integrations/ebay/delivery-costs'
@@ -411,6 +412,12 @@ const AuthedIntegrationsEbayScopeRoute =
     path: '/integrations/ebay/scope',
     getParentRoute: () => AuthedRouteRoute,
   } as any)
+const AuthedIntegrationsEbayOrderErrorsRoute =
+  AuthedIntegrationsEbayOrderErrorsRouteImport.update({
+    id: '/integrations/ebay/order-errors',
+    path: '/integrations/ebay/order-errors',
+    getParentRoute: () => AuthedRouteRoute,
+  } as any)
 const AuthedIntegrationsEbayNotReadyRoute =
   AuthedIntegrationsEbayNotReadyRouteImport.update({
     id: '/integrations/ebay/not-ready',
@@ -489,6 +496,7 @@ export interface FileRoutesByFullPath {
   '/integrations/ebay/delivery-costs': typeof AuthedIntegrationsEbayDeliveryCostsRoute
   '/integrations/ebay/listings': typeof AuthedIntegrationsEbayListingsRoute
   '/integrations/ebay/not-ready': typeof AuthedIntegrationsEbayNotReadyRoute
+  '/integrations/ebay/order-errors': typeof AuthedIntegrationsEbayOrderErrorsRoute
   '/integrations/ebay/scope': typeof AuthedIntegrationsEbayScopeRoute
   '/messaging/campaigns/$id': typeof AuthedMessagingCampaignsIdRoute
   '/messaging/contacts/$id': typeof AuthedMessagingContactsIdRoute
@@ -556,6 +564,7 @@ export interface FileRoutesByTo {
   '/integrations/ebay/delivery-costs': typeof AuthedIntegrationsEbayDeliveryCostsRoute
   '/integrations/ebay/listings': typeof AuthedIntegrationsEbayListingsRoute
   '/integrations/ebay/not-ready': typeof AuthedIntegrationsEbayNotReadyRoute
+  '/integrations/ebay/order-errors': typeof AuthedIntegrationsEbayOrderErrorsRoute
   '/integrations/ebay/scope': typeof AuthedIntegrationsEbayScopeRoute
   '/messaging/campaigns/$id': typeof AuthedMessagingCampaignsIdRoute
   '/messaging/contacts/$id': typeof AuthedMessagingContactsIdRoute
@@ -626,6 +635,7 @@ export interface FileRoutesById {
   '/_authed/integrations/ebay/delivery-costs': typeof AuthedIntegrationsEbayDeliveryCostsRoute
   '/_authed/integrations/ebay/listings': typeof AuthedIntegrationsEbayListingsRoute
   '/_authed/integrations/ebay/not-ready': typeof AuthedIntegrationsEbayNotReadyRoute
+  '/_authed/integrations/ebay/order-errors': typeof AuthedIntegrationsEbayOrderErrorsRoute
   '/_authed/integrations/ebay/scope': typeof AuthedIntegrationsEbayScopeRoute
   '/_authed/messaging/campaigns/$id': typeof AuthedMessagingCampaignsIdRoute
   '/_authed/messaging/contacts/$id': typeof AuthedMessagingContactsIdRoute
@@ -696,6 +706,7 @@ export interface FileRouteTypes {
     | '/integrations/ebay/delivery-costs'
     | '/integrations/ebay/listings'
     | '/integrations/ebay/not-ready'
+    | '/integrations/ebay/order-errors'
     | '/integrations/ebay/scope'
     | '/messaging/campaigns/$id'
     | '/messaging/contacts/$id'
@@ -763,6 +774,7 @@ export interface FileRouteTypes {
     | '/integrations/ebay/delivery-costs'
     | '/integrations/ebay/listings'
     | '/integrations/ebay/not-ready'
+    | '/integrations/ebay/order-errors'
     | '/integrations/ebay/scope'
     | '/messaging/campaigns/$id'
     | '/messaging/contacts/$id'
@@ -832,6 +844,7 @@ export interface FileRouteTypes {
     | '/_authed/integrations/ebay/delivery-costs'
     | '/_authed/integrations/ebay/listings'
     | '/_authed/integrations/ebay/not-ready'
+    | '/_authed/integrations/ebay/order-errors'
     | '/_authed/integrations/ebay/scope'
     | '/_authed/messaging/campaigns/$id'
     | '/_authed/messaging/contacts/$id'
@@ -1296,6 +1309,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedIntegrationsEbayScopeRouteImport
       parentRoute: typeof AuthedRouteRoute
     }
+    '/_authed/integrations/ebay/order-errors': {
+      id: '/_authed/integrations/ebay/order-errors'
+      path: '/integrations/ebay/order-errors'
+      fullPath: '/integrations/ebay/order-errors'
+      preLoaderRoute: typeof AuthedIntegrationsEbayOrderErrorsRouteImport
+      parentRoute: typeof AuthedRouteRoute
+    }
     '/_authed/integrations/ebay/not-ready': {
       id: '/_authed/integrations/ebay/not-ready'
       path: '/integrations/ebay/not-ready'
@@ -1412,6 +1432,7 @@ interface AuthedRouteRouteChildren {
   AuthedIntegrationsEbayDeliveryCostsRoute: typeof AuthedIntegrationsEbayDeliveryCostsRoute
   AuthedIntegrationsEbayListingsRoute: typeof AuthedIntegrationsEbayListingsRoute
   AuthedIntegrationsEbayNotReadyRoute: typeof AuthedIntegrationsEbayNotReadyRoute
+  AuthedIntegrationsEbayOrderErrorsRoute: typeof AuthedIntegrationsEbayOrderErrorsRoute
   AuthedIntegrationsEbayScopeRoute: typeof AuthedIntegrationsEbayScopeRoute
   AuthedXExtPageRoute: typeof AuthedXExtPageRoute
   AuthedIntegrationsEbayIndexRoute: typeof AuthedIntegrationsEbayIndexRoute
@@ -1469,6 +1490,8 @@ const AuthedRouteRouteChildren: AuthedRouteRouteChildren = {
     AuthedIntegrationsEbayDeliveryCostsRoute,
   AuthedIntegrationsEbayListingsRoute: AuthedIntegrationsEbayListingsRoute,
   AuthedIntegrationsEbayNotReadyRoute: AuthedIntegrationsEbayNotReadyRoute,
+  AuthedIntegrationsEbayOrderErrorsRoute:
+    AuthedIntegrationsEbayOrderErrorsRoute,
   AuthedIntegrationsEbayScopeRoute: AuthedIntegrationsEbayScopeRoute,
   AuthedXExtPageRoute: AuthedXExtPageRoute,
   AuthedIntegrationsEbayIndexRoute: AuthedIntegrationsEbayIndexRoute,

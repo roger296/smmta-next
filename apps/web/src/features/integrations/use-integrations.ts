@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 
 export interface MarketplaceImportConfig {
-  channel: 'SHOPIFY' | 'EBAY' | 'ETSY';
+  channel: 'SHOPIFY' | 'ETSY';
   shopDomain?: string;
   accessToken: string;
   sellerId?: string;

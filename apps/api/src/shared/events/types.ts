@@ -71,6 +71,8 @@ export const DOMAIN_EVENT_TYPES = [
   // allocation, a write-off, a supplier poll). Emitted, never computed, so the
   // paths that change stock stay fast; consumers work out what changed.
   'stock.level_changed',
+  // eBay: an order should be imported (from the ORDER_CONFIRMATION webhook).
+  'ebay.order_import_requested',
 ] as const;
 
 export type DomainEventType = (typeof DOMAIN_EVENT_TYPES)[number];
@@ -88,7 +90,8 @@ export type AggregateType =
   | 'consent'
   | 'email_contact'
   | 'ebay_notification'
-  | 'ebay_listing';
+  | 'ebay_listing'
+  | 'ebay_order';
 
 export interface EmitDomainEventInput {
   eventType: DomainEventType;

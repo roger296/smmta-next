@@ -1,7 +1,7 @@
 import { eq, and, or, isNull, ilike, inArray, notInArray, count, gte, lte, sql } from 'drizzle-orm';
 import { getDb } from '../../config/database.js';
 import { OrderHoldService } from './order-hold.service.js';
-import { emitDomainEvent } from '../../shared/events/emit.js';
+import { emitDomainEvent, type DbTx } from '../../shared/events/emit.js';
 import {
   customerOrders, orderLines, orderNotes, customers, orderHolds,
 } from '../../db/schema/index.js';
@@ -33,6 +33,23 @@ function withCustomerName<T extends { customer?: { name: string } | null }>(
  *   GetAll, GetById, Insert, Update, Delete, ChangeStatusToCancelled,
  *   getCompanyOrdernumber, InsertNote
  */
+/**
+ * Opt-in extras for OrderService.create. Every default leaves create exactly
+ * as it was, so existing callers are unaffected.
+ */
+export interface CreateOrderOptions {
+  /** Prices and the delivery charge include VAT (the storefront convention):
+   *  each line's VAT is the part inside its price, delivery VAT is at
+   *  `deliveryTaxRate`, and grand total = goods + delivery. */
+  grossPricing?: { deliveryTaxRate: number };
+  /** Order columns the create input does not carry, written in the same insert. */
+  extra?: { thirdPartyOrderId?: string; salesChannelId?: string | null; courierName?: string | null };
+  /** Per line, in input order: where it ships from, the supplier, the sender's line reference. */
+  lineExtras?: Array<{ fulfilmentSource?: 'WAREHOUSE' | 'SUPPLIER'; supplierId?: string | null; thirdPartyProductId?: string | null }>;
+  /** Runs inside the order's transaction after the lines and order.created. */
+  inTransaction?: (tx: DbTx, order: { id: string; orderNumber: string }, lines: Array<{ id: string; productId: string }>) => Promise<void>;
+}
+
 export class OrderService {
   private db = getDb();
   private stockService = new StockItemService();
@@ -146,15 +163,20 @@ export class OrderService {
   // Create order with lines
   // ================================================================
 
-  async create(companyId: string, input: CreateOrderInput) {
+  async create(companyId: string, input: CreateOrderInput, opts: CreateOrderOptions = {}) {
     const orderNumber = await this.generateOrderNumber(companyId);
 
     // Calculate totals
     let orderTotal = 0;
     let taxTotal = 0;
+    const gross = opts.grossPricing;
     const lineData = input.lines.map((line) => {
       const lineTotal = roundMoney(line.quantity * line.pricePerUnit);
-      const taxValue = roundMoney(lineTotal * ((line.taxRate ?? 20) / 100));
+      // Gross pricing (opt-in): prices include VAT, as storefront orders store
+      // them, and the VAT is the part inside the price. Otherwise VAT on top.
+      const taxValue = gross
+        ? roundMoney(lineTotal - lineTotal / (1 + (line.taxRate ?? 0) / 100))
+        : roundMoney(lineTotal * ((line.taxRate ?? 20) / 100));
       orderTotal += lineTotal;
       taxTotal += taxValue;
       return {
@@ -166,7 +188,8 @@ export class OrderService {
     });
 
     const deliveryCharge = input.deliveryCharge ?? 0;
-    const grandTotal = roundMoney(orderTotal + taxTotal + deliveryCharge);
+    if (gross) taxTotal = roundMoney(taxTotal + (deliveryCharge - deliveryCharge / (1 + gross.deliveryTaxRate / 100)));
+    const grandTotal = gross ? roundMoney(orderTotal + deliveryCharge) : roundMoney(orderTotal + taxTotal + deliveryCharge);
 
     // One transaction for the order, its lines and the order.created event: the
     // event must never exist for an order that failed to save, and an order
@@ -197,11 +220,14 @@ export class OrderService {
         customerOrderNumber: input.customerOrderNumber,
         factoryOrderNumber: input.factoryOrderNumber,
         integrationMetadata: input.integrationMetadata,
+        ...(opts.extra?.thirdPartyOrderId !== undefined ? { thirdPartyOrderId: opts.extra.thirdPartyOrderId } : {}),
+        ...(opts.extra?.salesChannelId !== undefined ? { salesChannelId: opts.extra.salesChannelId } : {}),
+        ...(opts.extra?.courierName !== undefined ? { courierName: opts.extra.courierName } : {}),
       })
       .returning();
 
     // Insert lines
-    const lineInserts = lineData.map((line) => ({
+    const lineInserts = lineData.map((line, i) => ({
       orderId: order.id,
       productId: line.productId,
       quantity: line.quantity,
@@ -212,9 +238,10 @@ export class OrderService {
       lineTotal: line.lineTotal.toString(),
       numberShipped: 0,
       remainingQuantity: Math.ceil(line.quantity),
+      ...(opts.lineExtras?.[i] ?? {}),
     }));
 
-    await tx.insert(orderLines).values(lineInserts);
+    const insertedLines = await tx.insert(orderLines).values(lineInserts).returning({ id: orderLines.id, productId: orderLines.productId });
 
     // Before order.created, so the pick note that event asks for finds the hold.
     await new OrderHoldService().applyChecks(tx, {
@@ -234,6 +261,8 @@ export class OrderService {
       aggregateId: order.id,
       payload: { orderId: order.id, orderNumber, source: input.sourceChannel ?? 'MANUAL' },
     });
+    // A caller's own writes that must stand or fall with the order (opt-in).
+    if (opts.inTransaction) await opts.inTransaction(tx, { id: order.id, orderNumber }, insertedLines);
     return order;
     });
 

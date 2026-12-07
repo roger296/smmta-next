@@ -30,7 +30,7 @@ function IntegrationsIndexPage() {
             <CardHeader>
               <Store className="h-8 w-8 text-[var(--color-muted-foreground)]" aria-hidden />
               <CardTitle>Marketplace import</CardTitle>
-              <CardDescription>Shopify, eBay, Etsy</CardDescription>
+              <CardDescription>Shopify, Etsy</CardDescription>
             </CardHeader>
           </Card>
         </Link>

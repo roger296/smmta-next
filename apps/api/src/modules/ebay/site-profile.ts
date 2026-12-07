@@ -54,6 +54,10 @@ export interface EbaySiteProfile {
     standardRatePercent: number;
     /** Whether listed prices include VAT (UK consumer prices do). */
     pricesIncludeVat: boolean;
+    /** Our order VAT treatment for a standard-rated sale on this site. */
+    standardTreatment: 'STANDARD_VAT_20' | 'REDUCED_VAT_5' | 'ZERO_RATED' | 'EXEMPT' | 'OUTSIDE_SCOPE' | 'REVERSE_CHARGE' | 'POSTPONED_VAT';
+    /** Our order VAT treatment when eBay collected and remitted the tax itself. */
+    collectedByMarketplaceTreatment: 'STANDARD_VAT_20' | 'REDUCED_VAT_5' | 'ZERO_RATED' | 'EXEMPT' | 'OUTSIDE_SCOPE' | 'REVERSE_CHARGE' | 'POSTPONED_VAT';
   };
   /** Appended to the stock code to make this site's eBay SKU. Empty for the first site. */
   skuSuffix: string;
@@ -79,7 +83,7 @@ export const SITE_PROFILE_DEFAULTS: Readonly<Record<string, EbaySiteProfile>> = 
     contentLanguage: 'en-GB',
     homeCountry: 'GB',
     timeZone: 'Europe/London',
-    vat: { standardRatePercent: 20, pricesIncludeVat: true },
+    vat: { standardRatePercent: 20, pricesIncludeVat: true, standardTreatment: 'STANDARD_VAT_20', collectedByMarketplaceTreatment: 'OUTSIDE_SCOPE' },
     skuSuffix: '',
     variationCap: 250,
     maxSkuLength: 50,

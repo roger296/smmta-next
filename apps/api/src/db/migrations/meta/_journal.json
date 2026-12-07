@@ -449,6 +449,13 @@
       "when": 1796637306932,
       "tag": "0063_ebay_stock_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796638652153,
+      "tag": "0064_ebay_orders",
+      "breakpoints": true
     }
   ]
 }

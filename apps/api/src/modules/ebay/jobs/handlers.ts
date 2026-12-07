@@ -10,6 +10,9 @@ import { eventPayload } from '../../email/jobs/event-payload.js';
 import { runEvaluate } from '../evaluate.service.js';
 import { publishListing } from '../publish.service.js';
 import { handleStockLevelChanged, runDriftCheck, runStockSync } from '../stock-sync.service.js';
+import { importWithAttempts, runOrderPoll } from '../order-import.service.js';
+import { replayWaiting } from '../inbox.js';
+import '../order-notifications.js';
 
 export function installEbayHandlers(logger: Logger): void {
   const log = logger.child({ module: 'ebay' });
@@ -47,6 +50,21 @@ export function installEbayHandlers(logger: Logger): void {
   setHandler('ebay-drift-check', async () => {
     for (const r of await runDriftCheck()) {
       if (r.differences.length) log.warn({ differences: r.differences.length, corrected: r.corrected }, 'eBay drift found and corrected');
+    }
+  });
+
+  setHandler('ebay-order-import', async (data) => {
+    const payload = await eventPayload<{ channelId?: string; ebayOrderId?: string }>(data);
+    if (!payload?.channelId || !payload.ebayOrderId) return;
+    const out = await importWithAttempts(payload.channelId, payload.ebayOrderId, { rethrow: true });
+    if (out.status === 'failed') log.warn({ ebayOrderId: payload.ebayOrderId, attempts: out.attempts }, 'eBay order could not be imported');
+  });
+
+  setHandler('ebay-order-poll', async () => {
+    // Webhook events stored while import was off (or before this handler existed) go first.
+    await replayWaiting('ORDER_CONFIRMATION');
+    for (const r of await runOrderPoll()) {
+      if (r.imported || r.failed) log.info(r, 'eBay orders polled');
     }
   });
 

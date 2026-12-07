@@ -1,0 +1,58 @@
+{
+  "orderId": "21-12345-67890",
+  "creationDate": "2026-12-06T14:03:11.000Z",
+  "lastModifiedDate": "2026-12-06T14:05:42.000Z",
+  "orderFulfillmentStatus": "NOT_STARTED",
+  "orderPaymentStatus": "PAID",
+  "sellerId": "cleverdeals_test",
+  "buyer": {
+    "username": "maker_jo_123",
+    "taxAddress": { "countryCode": "GB", "postalCode": "LS1 4AP" },
+    "buyerRegistrationAddress": { "fullName": "Jo Maker", "email": "8f3c2a1b9d@members.ebay.example.com" }
+  },
+  "pricingSummary": {
+    "priceSubtotal": { "value": "39.98", "currency": "GBP" },
+    "deliveryCost": { "value": "3.95", "currency": "GBP" },
+    "total": { "value": "43.93", "currency": "GBP" }
+  },
+  "cancelStatus": { "cancelState": "NONE_REQUESTED", "cancelRequests": [] },
+  "ebayCollectAndRemitTax": false,
+  "fulfillmentStartInstructions": [
+    {
+      "fulfillmentInstructionsType": "SHIP_TO",
+      "ebaySupportedFulfillment": false,
+      "shippingStep": {
+        "shippingCarrierCode": "Royal Mail",
+        "shippingServiceCode": "UK_OtherCourier",
+        "shipTo": {
+          "fullName": "Jo Maker",
+          "email": "8f3c2a1b9d@members.ebay.example.com",
+          "primaryPhone": { "phoneNumber": "07700 900123" },
+          "contactAddress": {
+            "addressLine1": "12 Example Street",
+            "addressLine2": "Flat 3",
+            "city": "Leeds",
+            "stateOrProvince": "West Yorkshire",
+            "postalCode": "LS1 4AP",
+            "countryCode": "GB"
+          }
+        }
+      }
+    }
+  ],
+  "lineItems": [
+    {
+      "lineItemId": "10077665544",
+      "legacyItemId": "110000000001",
+      "sku": "FIXTURE-SKU-1",
+      "title": "PLA Basic 1.75mm 1kg Black",
+      "quantity": 2,
+      "lineItemCost": { "value": "39.98", "currency": "GBP" },
+      "total": { "value": "39.98", "currency": "GBP" },
+      "lineItemFulfillmentStatus": "NOT_STARTED",
+      "lineItemFulfillmentInstructions": { "shipByDate": "2026-12-08T23:59:59.000Z", "maxEstimatedDeliveryDate": "2026-12-10T23:59:59.000Z" },
+      "listingMarketplaceId": "EBAY_GB",
+      "purchaseMarketplaceId": "EBAY_GB"
+    }
+  ]
+}

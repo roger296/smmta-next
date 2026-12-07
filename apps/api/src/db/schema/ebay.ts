@@ -3,9 +3,10 @@
  * specific to eBay; the channel-keyed tables that any marketplace could reuse
  * (accounts, scope, rules, delivery costs) live beside `channels`.
  */
-import { date, decimal, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
+import { boolean, date, decimal, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { productGroups, products } from './products.js';
+import { customerOrders } from './orders.js';
 import { pk, companyId, auditTimestamps } from './common.js';
 import { channelAccounts, channels } from './channels.js';
 import { categories } from './reference.js';
@@ -239,5 +240,59 @@ export const ebayListingItems = pgTable(
     ebayListingItemsProductUnq: uniqueIndex('ebay_listing_items_channel_product_unq').on(t.channelId, t.productId).where(sql`state <> 'removed'`),
     ebayListingItemsListingIdx: index('ebay_listing_items_listing_idx').on(t.listingId),
     ebayListingItemsPushIdx: index('ebay_listing_items_push_idx').on(t.channelId, t.pushRequestedAt),
+  }),
+);
+
+/**
+ * The eBay identity of an imported order (docs/ebay/SPEC.md § Data model).
+ * Unique on (channel, eBay order id): the webhook and the poll may both
+ * deliver an order, and only one import can write this row, in the same
+ * transaction as the order itself.
+ */
+export const ebayOrderLinks = pgTable(
+  'ebay_order_links',
+  {
+    id: pk(),
+    companyId: companyId(),
+    orderId: uuid('order_id').notNull().references(() => customerOrders.id, { onDelete: 'cascade' }),
+    channelId: uuid('channel_id').notNull().references(() => channels.id, { onDelete: 'restrict' }),
+    ebayOrderId: varchar('ebay_order_id', { length: 60 }).notNull(),
+    /** Our order line → eBay line item id, sku and quantity, for tracking upload. */
+    lineItems: jsonb('line_items').$type<Array<{ orderLineId: string; productId: string; lineItemId: string; sku: string; quantity: number }>>().notNull().default([]),
+    buyerUsername: varchar('buyer_username', { length: 120 }),
+    shipBy: timestamp('ship_by', { withTimezone: true }),
+    currency: varchar('currency', { length: 3 }).notNull(),
+    taxCollectedByEbay: boolean('tax_collected_by_ebay').notNull().default(false),
+    /** Ships abroad, or through eBay's international hub. */
+    overseas: boolean('overseas').notNull().default(false),
+    /** eBay's cancel state as last seen (NONE_REQUESTED, IN_PROGRESS, CANCELED). */
+    cancelState: varchar('cancel_state', { length: 30 }),
+    fulfilmentPushedAt: timestamp('fulfilment_pushed_at', { withTimezone: true }),
+    lastModifiedOnEbay: timestamp('last_modified_on_ebay', { withTimezone: true }),
+    ...auditTimestamps,
+  },
+  (t) => ({
+    ebayOrderLinksUnq: uniqueIndex('ebay_order_links_channel_order_unq').on(t.channelId, t.ebayOrderId),
+    ebayOrderLinksOrderUnq: uniqueIndex('ebay_order_links_order_unq').on(t.orderId),
+  }),
+);
+
+/** eBay orders that could not be imported, for a person to see and retry. Nothing is discarded. */
+export const ebayOrderErrors = pgTable(
+  'ebay_order_errors',
+  {
+    id: pk(),
+    companyId: companyId(),
+    channelId: uuid('channel_id').references(() => channels.id, { onDelete: 'set null' }),
+    ebayOrderId: varchar('ebay_order_id', { length: 60 }).notNull(),
+    reason: text('reason').notNull(),
+    attempts: integer('attempts').notNull().default(1),
+    lastAttemptAt: timestamp('last_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolution: varchar('resolution', { length: 30 }),
+    ...auditTimestamps,
+  },
+  (t) => ({
+    ebayOrderErrorsOrderIdx: index('ebay_order_errors_order_idx').on(t.ebayOrderId),
   }),
 );

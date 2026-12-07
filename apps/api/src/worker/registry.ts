@@ -40,6 +40,8 @@ export const HANDLER_QUEUES = [
   'ebay-listing-publish',
   // eBay: send quantities that fell for the products of a stock.level_changed event.
   'ebay-stock-push',
+  // eBay: import one order (from the ORDER_CONFIRMATION webhook).
+  'ebay-order-import',
 ] as const;
 
 export type HandlerQueue = (typeof HANDLER_QUEUES)[number];
@@ -79,6 +81,7 @@ export const EVENT_HANDLERS: Partial<Record<DomainEventType, HandlerQueue[]>> = 
   'ebay.listing_publish_requested': ['ebay-listing-publish'],
   // Free stock may have fallen: eBay is told within the minute (modules/ebay).
   'stock.level_changed': ['ebay-stock-push'],
+  'ebay.order_import_requested': ['ebay-order-import'],
 };
 
 /**
@@ -167,6 +170,10 @@ export const RETRY_POLICY: Record<string, { retryLimit: number; retryDelay: numb
   'ebay-listing-publish': { retryLimit: 6, retryDelay: 60 },
   // Absolute quantities: resending is harmless; marks stay until a pass succeeds.
   'ebay-stock-push': { retryLimit: 5, retryDelay: 30 },
+  // Three attempts in all (decision: the job retries by itself three times),
+  // then the order waits in Order errors with an alert. Duplicates are refused
+  // by the unique eBay order link, so a retry can never import twice.
+  'ebay-order-import': { retryLimit: 2, retryDelay: 60 },
 };
 
 export const DEFAULT_RETRY = { retryLimit: 3, retryDelay: 15 } as const;

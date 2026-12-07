@@ -28,3 +28,13 @@ One entry per item the unattended build could not resolve: id, section, what was
 - **Assumed:** a product image stored as a relative `/uploads/...` path is sent to eBay as `ADMIN_BASE_URL` + path (`https://admin.cleverdeals.net/uploads/...`). Absolute `https://` addresses are sent as they are; `http://` addresses are dropped (Not ready if none is left).
 - **Roger:** check that `https://admin.cleverdeals.net/uploads/<file>` is reachable without signing in. If uploads are served from another host, change `publicImageBase()` in `apps/api/src/modules/ebay/listing-context.ts`.
 
+## B-7.1 VAT on eBay orders: zero-rated products and tax eBay collects (section 7)
+- **Decision B10 applied:** each line's VAT is the site's standard rate unless the product's category (or its parent) is in the channel setting `zeroRatedCategoryIds`, which is empty. Delivery VAT is the standard rate unless every line is zero-rated.
+- **Assumed:** when eBay collects and remits the tax itself (`ebayCollectAndRemitTax`), the order is stored with VAT treatment `OUTSIDE_SCOPE`, zero-rate lines and an order note.
+- **Roger:** fill `zeroRatedCategoryIds` (PATCH /api/v1/ebay/channels/:id/settings, e.g. children's clothing categories), and confirm both rules with the accountant.
+
+## B-7.2 Existing marketplace imports add VAT twice (found in section 7, not changed)
+- **Found:** `OrderService.create` always adds tax on top of the price, but the Amazon, Etsy and Shopify connectors pass VAT-inclusive prices (`taxInclusive: true`), so their orders are overcharged by the VAT on paper.
+- **Done instead:** eBay orders use a new opt-in "gross pricing" option on `OrderService.create` (the storefront's convention). The other imports are unchanged, as runbook D4 requires.
+- **Roger:** decide whether those connectors should pass the same option.
+

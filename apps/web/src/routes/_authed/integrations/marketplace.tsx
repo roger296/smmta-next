@@ -21,20 +21,16 @@ function MarketplacePage() {
       <div>
         <h1 className="text-2xl font-semibold">Marketplace import</h1>
         <p className="text-sm text-[var(--color-muted-foreground)]">
-          Pull orders from a connected marketplace.
+          Pull orders from a connected marketplace. eBay has its own section: Integrations → eBay.
         </p>
       </div>
       <Tabs defaultValue="shopify">
         <TabsList>
           <TabsTrigger value="shopify">Shopify</TabsTrigger>
-          <TabsTrigger value="ebay">eBay</TabsTrigger>
           <TabsTrigger value="etsy">Etsy</TabsTrigger>
         </TabsList>
         <TabsContent value="shopify">
           <ShopifyPanel />
-        </TabsContent>
-        <TabsContent value="ebay">
-          <EbayPanel />
         </TabsContent>
         <TabsContent value="etsy">
           <EtsyPanel />
@@ -104,55 +100,6 @@ function ShopifyPanel() {
             }}
           >
             {importMutation.isPending ? 'Importing…' : 'Import Shopify orders'}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function EbayPanel() {
-  const { toast } = useToast();
-  const [accessToken, setAccessToken] = React.useState('');
-  const importMutation = useMarketplaceImport();
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>eBay configuration</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="space-y-1.5">
-          <Label htmlFor="eb-token">Access token</Label>
-          <Input
-            id="eb-token"
-            type="password"
-            value={accessToken}
-            onChange={(e) => setAccessToken(e.target.value)}
-          />
-        </div>
-        <div className="flex justify-end">
-          <Button
-            disabled={!accessToken || importMutation.isPending}
-            onClick={async () => {
-              try {
-                const result = await importMutation.mutateAsync({
-                  channel: 'EBAY',
-                  accessToken,
-                });
-                toast({
-                  title: 'Import finished',
-                  description: `Imported ${result.imported}, skipped ${result.skipped}`,
-                });
-              } catch (err) {
-                toast({
-                  variant: 'destructive',
-                  title: 'Failed',
-                  description: err instanceof Error ? err.message : 'Unknown',
-                });
-              }
-            }}
-          >
-            {importMutation.isPending ? 'Importing…' : 'Import eBay orders'}
           </Button>
         </div>
       </CardContent>

@@ -31,6 +31,7 @@ import { webExtensions } from '@/extensions/registry';
 import { PickNoteCard } from '@/features/orders/pick-note-card';
 import { InvoiceCard } from '@/features/orders/invoice-card';
 import { printDispatchDocuments, useShipOrder, useShipReadiness } from '@/features/orders/use-ship-order';
+import { EbayOrderCard } from '@/features/ebay/order-card';
 
 export const Route = createFileRoute('/_authed/orders/$id')({
   component: OrderDetailPage,
@@ -252,6 +253,8 @@ function OrderDetailPage() {
           </CardContent>
         </Card>
       </div>
+
+      <EbayOrderCard orderId={data.id} sourceChannel={data.sourceChannel} />
 
       <SerialScanCard order={data} />
 

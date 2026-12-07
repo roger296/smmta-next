@@ -574,3 +574,50 @@ export function describeSync(r: { calls: number; skusSent: number; refused?: str
   if (r.skusSent === 0 && r.waitingForTomorrow === 0) return 'eBay already matches.';
   return `Sent ${r.skusSent} update${r.skusSent === 1 ? '' : 's'} to eBay${r.waitingForTomorrow ? `; ${r.waitingForTomorrow} wait for tomorrow (eBay's daily revision limit)` : ''}.`;
 }
+
+// ---- Section 7: orders ---------------------------------------------------------
+
+export interface EbayOrderError {
+  id: string;
+  ebayOrderId: string;
+  reason: string;
+  attempts: number;
+  lastAttemptAt: string;
+  resolvedAt: string | null;
+  resolution: string | null;
+}
+
+export interface EbayOrderBlock {
+  ebayOrderId: string;
+  buyerUsername: string | null;
+  shipBy: string | null;
+  overseas: boolean;
+  taxCollectedByEbay: boolean;
+  cancelState: string | null;
+  fulfilmentPushedAt: string | null;
+  lines: Array<{ lineItemId: string; sku: string; quantity: number }>;
+}
+
+export function useOrderErrors() {
+  return useQuery({ queryKey: ['ebay', 'order-errors'], queryFn: () => apiFetch<EbayOrderError[]>('/ebay/order-errors') });
+}
+
+export function useRetryOrderError() {
+  const qc = useQueryClient();
+  return useMutation<{ status: string; reason?: string; orderNumber?: string }, Error, string>({
+    mutationFn: (id) => apiFetch(`/ebay/order-errors/${id}/retry`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['ebay', 'order-errors'] }),
+  });
+}
+
+export function useResolveOrderError() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, string>({
+    mutationFn: (id) => apiFetch(`/ebay/order-errors/${id}/resolve`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['ebay', 'order-errors'] }),
+  });
+}
+
+export function useEbayOrderBlock(orderId: string, enabled: boolean) {
+  return useQuery({ queryKey: ['ebay', 'order', orderId], enabled, queryFn: () => apiFetch<EbayOrderBlock | null>(`/ebay/orders/${orderId}`) });
+}
