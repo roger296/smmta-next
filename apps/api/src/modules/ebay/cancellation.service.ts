@@ -179,11 +179,11 @@ async function act(ch: EbayChannel, link: typeof ebayOrderLinks.$inferSelect, ev
         channelId: ch.channel.id,
         entityType: 'order',
         entityId: orderId,
-        message: `eBay order ${link.ebayOrderId} was cancelled on eBay after it was ${facts.shipped ? 'shipped' : 'invoiced'}. ${made ? 'A credit note was raised.' : 'It already has a credit note.'} Check what happens to the goods.`,
+        message: `eBay order ${link.ebayOrderId} was cancelled on eBay after it was ${facts.shipped ? 'shipped' : 'invoiced'}. ${made ? 'A credit note was raised.' : facts.invoiceId ? 'It already has a credit note.' : 'It has no invoice, so no credit note was raised.'} Check what happens to the goods.`,
         details: { ebayOrderId: link.ebayOrderId, creditNote: made },
       });
       if (made) await addOrderNote(orderId, `eBay: cancelled on eBay after it was ${facts.shipped ? 'shipped' : 'invoiced'}; credit note ${made} raised.`);
-      return made ? 'credited' : 'already credited';
+      return made ? 'credited' : facts.invoiceId ? 'already credited' : 'no invoice';
     }
   }
 }
