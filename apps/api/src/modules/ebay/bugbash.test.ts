@@ -214,3 +214,24 @@ describe('bug bash: ending after an unknown publish', () => {
     expect(r.fake.activeListings()).toHaveLength(0);
   });
 });
+
+describe('bug bash: rules and bulk actions', () => {
+  it('a drop-ship rule with no snapshot age of its own uses the channel setting', async () => {
+    const { channelListingRules } = await import('../../db/schema/index.js');
+    const { loadEngineContext } = await import('./listing-context.js');
+    await getDb().update(channelListingRules).set({ maxSnapshotAgeHours: null }).where(and(eq(channelListingRules.channelId, r.channelId), eq(channelListingRules.source, 'supplier')));
+    const ctx = await loadEngineContext(await loadEbayChannel(r.channelId));
+    expect(ctx.rules.find((x) => x.source === 'supplier')!.maxSnapshotAgeHours).toBe(12);
+  });
+
+  it('bulk List now skips the rules, as the product page’s List now does', async () => {
+    const { bulkAction } = await import('./listing.routes.js');
+    const p = await r.product({ stock: 1, attributes: { size: 'L' } }); // below the warehouse rule
+    await r.include('product', p);
+    await evaluateChannel(await loadEbayChannel(r.channelId), { productIds: [p] });
+    const [l] = await getDb().insert(ebayListings).values({ companyId: COMPANY, channelId: r.channelId, kind: 'single', productId: p, status: 'not_eligible' }).onConflictDoNothing().returning();
+    const id = l?.id ?? (await getDb().select().from(ebayListings).where(and(eq(ebayListings.channelId, r.channelId), eq(ebayListings.productId, p))))[0]!.id;
+    const out = await bulkAction(await loadEbayChannel(r.channelId), 'list-now', [id]);
+    expect(out.outcomes).toMatchObject({ published: 1 });
+  });
+});

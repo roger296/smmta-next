@@ -372,7 +372,8 @@ export async function bulkAction(ch: EbayChannel, action: 'sync' | 'list-now' | 
   }
   out.products = productIds.size;
   if (productIds.size === 0) return out;
-  const { queued } = await evaluateProducts(ch, [...productIds], await loadEngineContext(ch));
+  // List now skips the rules (scope, Never, stock and readiness still apply), as on the product page.
+  const { queued } = await evaluateProducts(ch, [...productIds], await loadEngineContext(ch), action === 'list-now' ? { force: true } : {});
   // Set mode only records the choice; the hourly run publishes. The others act now.
   if (action !== 'set-mode') {
     for (const listingId of queued) {
