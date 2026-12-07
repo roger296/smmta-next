@@ -198,3 +198,19 @@ describe('bug bash: listings', () => {
     expect(await cycle()).toContain(`Revert hoodie ${r.run}`);
   });
 });
+
+describe('bug bash: ending after an unknown publish', () => {
+  it('a listing whose publish had an unknown outcome is withdrawn on eBay when it ends', async () => {
+    const p = await r.product({ stock: 5, attributes: { size: 'L' } });
+    await r.include('product', p);
+    await evaluateChannel(await loadEbayChannel(r.channelId), { productIds: [p] });
+    const [l] = await getDb().select().from(ebayListings).where(and(eq(ebayListings.channelId, r.channelId), eq(ebayListings.productId, p)));
+    r.fake.inject('publishOffer', { kind: 'apply-then-timeout' });
+    await publishListing(l!.id).catch(() => {});
+    expect(r.fake.activeListings()).toHaveLength(1); // eBay did publish
+    await r.include('product', p, 'exclude');
+    await evaluateChannel(await loadEbayChannel(r.channelId), { productIds: [p] });
+    expect(await publishListing(l!.id)).toBe('ended');
+    expect(r.fake.activeListings()).toHaveLength(0);
+  });
+});

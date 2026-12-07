@@ -32,6 +32,7 @@ import { loadProductFacts } from './listing-facts.js';
 import { decideGroup, type PartPlan } from './group-engine.js';
 import { loadGroupInputs } from './group-facts.js';
 import { runLogged } from './sync-log.js';
+import { ebaySkuFor } from './site-profile.js';
 import { getEbayTokens } from './token.service.js';
 
 export type PublishOutcome = 'published' | 'ended' | 'not_ready' | 'dry_run' | 'refused' | 'error' | 'skipped';
@@ -47,6 +48,17 @@ async function itemFor(listingId: string, productId: string) {
     .from(ebayListingItems)
     .where(and(eq(ebayListingItems.listingId, listingId), eq(ebayListingItems.productId, productId), ne(ebayListingItems.state, 'removed')));
   return row;
+}
+
+/** Whether any publish call was made for this listing (so eBay may hold it even if we have no listing id). */
+async function publishWasAttempted(listingId: string): Promise<boolean> {
+  const rows = await getDb().execute(sql`SELECT 1 FROM ebay_sync_log WHERE entity_type = 'ebay_listing' AND entity_id = ${listingId} AND operation LIKE 'publishOffer%' AND status <> 'dry_run' LIMIT 1`);
+  return rows.rows.length > 0;
+}
+
+async function skuForProduct(productId: string, ch: EbayChannel): Promise<string | null> {
+  const [p] = await getDb().select({ stockCode: products.stockCode }).from(products).where(eq(products.id, productId));
+  return p?.stockCode ? ebaySkuFor(p.stockCode, ch.profile) : null;
 }
 
 async function findOffer(listing: EbayListingPort, ctx: EbayCallContext, sku: string): Promise<EbayOffer | undefined> {
@@ -162,6 +174,18 @@ export async function publishListing(listingId: string): Promise<PublishOutcome>
         if (out.status === 'dry_run') {
           await db.update(ebayListings).set({ lastError: 'Dry run: nothing was sent to eBay', updatedAt: new Date() }).where(eq(ebayListings.id, listing.id));
           return 'dry_run';
+        }
+      } else if (listing.productId && mode === 'live' && (await publishWasAttempted(listing.id))) {
+        // A publish with an unknown outcome may have listed it without our record
+        // saying so: ask eBay, and withdraw whatever is live for the SKU.
+        const sku = item?.sku ?? (await skuForProduct(listing.productId, ch));
+        const offer = sku ? await findOffer(ebay, ctx, sku) : undefined;
+        if (offer && offer.status === 'PUBLISHED') {
+          await runLogged(
+            { channelId: ch.channel.id, accountId: ctx.accountId, api: 'inventory', entityType: 'ebay_listing', entityId: listing.id, operation: 'withdrawOffer', key: `withdraw:${listing.id}:${offer.offerId}:unrecorded:${listing.lastPublishedAt?.toISOString() ?? ''}`, request: { offerId: offer.offerId } },
+            () => ebay.withdrawOffer(ctx, offer.offerId),
+            { mode, reconcile: async () => ({ done: false }) },
+          );
         }
       }
       await db
