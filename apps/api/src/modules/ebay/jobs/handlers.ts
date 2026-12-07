@@ -14,7 +14,11 @@ import { importWithAttempts, runOrderPoll } from '../order-import.service.js';
 import { replayWaiting } from '../inbox.js';
 import { pushFulfilment, runDispatchWatch, sweepPendingFulfilments } from '../fulfilment.service.js';
 import { checkCancellation, runCancellationReminders } from '../cancellation.service.js';
+import { runOrderPollWatch, sendPendingAlerts } from '../alert-mail.js';
 import '../order-notifications.js';
+
+/** Order topics stored (held) while order import was off; the poll replays them once it is on. */
+const WAITS_FOR_IMPORT = ['ORDER_CONFIRMATION', 'ORDER_CANCELLATION_ACTIVITY', 'ORDER_RETURN_ACTIVITY', 'ORDER_INQUIRY_ACTIVITY'];
 
 export function installEbayHandlers(logger: Logger): void {
   const log = logger.child({ module: 'ebay' });
@@ -64,7 +68,7 @@ export function installEbayHandlers(logger: Logger): void {
 
   setHandler('ebay-order-poll', async () => {
     // Webhook events stored while import was off (or before this handler existed) go first.
-    await replayWaiting('ORDER_CONFIRMATION');
+    for (const topic of WAITS_FOR_IMPORT) await replayWaiting(topic);
     for (const r of await runOrderPoll()) {
       if (r.imported || r.failed) log.info(r, 'eBay orders polled');
     }
@@ -90,6 +94,14 @@ export function installEbayHandlers(logger: Logger): void {
     if (!payload?.channelId || !payload.ebayOrderId) return;
     const out = await checkCancellation(payload.channelId, payload.ebayOrderId, { cancellationId: payload.cancellationId ?? null });
     if (out.status === 'applied' && out.action !== 'none') log.info({ ebayOrderId: payload.ebayOrderId, action: out.action, result: out.result }, 'eBay cancellation handled');
+  });
+
+  setHandler('ebay-alerts', async () => {
+    const watch = await runOrderPollWatch();
+    if (watch.stale.length) log.warn(watch, 'eBay order poll has not succeeded for 30 minutes');
+    const res = await sendPendingAlerts();
+    if (res.sent || res.failed) log.info(res, 'eBay alerts sent');
+    if (!res.to) log.warn('eBay alerts not sent: no EBAY_ALERT_EMAIL or SUPPLIER_ORDER_ALERT_EMAIL');
   });
 
   setHandler('ebay-cancellation-reminder', async () => {

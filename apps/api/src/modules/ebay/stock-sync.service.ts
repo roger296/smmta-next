@@ -367,7 +367,7 @@ export async function handleStockLevelChanged(payload: { productIds?: string[]; 
 
 export interface DriftDifference {
   sku: string;
-  field: 'quantity' | 'price' | 'missing';
+  field: 'quantity' | 'price' | 'missing' | 'ended';
   ebay: string | number | null;
   ours: string | number | null;
 }
@@ -419,6 +419,22 @@ export async function driftCheck(channelId: string): Promise<DriftReport> {
       qty = t.qty;
     }
     const offer = (await ebay.getOffers(ctx, item.sku)).find((o) => o.offerId === item.offerId);
+    // SPEC alert: a listing ended or blocked by eBay (not by us).
+    const listingStatus = offer?.listing?.listingStatus ?? null;
+    if (offer && (offer.status === 'UNPUBLISHED' || (listingStatus && ENDED_ON_EBAY.includes(listingStatus)))) {
+      differences.push({ sku: item.sku, field: 'ended', ebay: listingStatus ?? offer.status ?? null, ours: t.qty });
+      await raiseAlert({
+        kind: 'listing_ended_by_ebay',
+        causeKey: `listing_ended_by_ebay:${item.listingId}`,
+        severity: 'urgent',
+        channelId,
+        entityType: 'ebay_listing',
+        entityId: item.listingId,
+        message: `eBay shows the listing for SKU ${item.sku} as ${listingStatus ?? offer.status}, but we have it live${listingStatus === 'EBAY_ENDED' ? ' (eBay ended it: check Seller Hub for a policy notice)' : ''}. Check it on eBay, then Sync now on the Listings screen.`,
+        details: { sku: item.sku, listingStatus, offerStatus: offer.status ?? null },
+      });
+      continue;
+    }
     const ebayPrice = offer?.pricingSummary?.price?.value ?? null;
     if (t.price !== null && ebayPrice !== null && Number(ebayPrice).toFixed(2) !== t.price) {
       differences.push({ sku: item.sku, field: 'price', ebay: ebayPrice, ours: t.price });
@@ -447,6 +463,9 @@ export async function driftCheck(channelId: string): Promise<DriftReport> {
  * Decision B30: an eBay buyer whose account-deletion notice has been received
  * is anonymised once their newest order is older than the retention period.
  */
+/** eBay listing states that mean the listing is not live, though we think it is. */
+const ENDED_ON_EBAY = ['ENDED', 'EBAY_ENDED', 'INACTIVE', 'NOT_LISTED'];
+
 export async function anonymiseDeletedBuyers(now: Date = new Date()): Promise<number> {
   const db = getDb();
   const days = getEnv().EBAY_DELETION_RETENTION_DAYS;

@@ -11,6 +11,7 @@ export const EBAY_TABS: Array<{ to: string; label: string }> = [
   { to: '/integrations/ebay/order-errors', label: 'Order errors' },
   { to: '/integrations/ebay/delivery-costs', label: 'Delivery costs' },
   { to: '/integrations/ebay/categories', label: 'Categories and specifics' },
+  { to: '/integrations/ebay/activity', label: 'Activity' },
 ];
 
 export function EbayNav() {

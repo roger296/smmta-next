@@ -139,7 +139,8 @@ export async function replayWaiting(topic: string): Promise<Record<string, numbe
     .limit(1000);
   const counts: Record<string, number> = {};
   for (const r of rows) {
-    const out = await processNotification(r.id);
+    // One row's failure (recorded on the row) must not stop the rest, or the order poll after them.
+    const out = await processNotification(r.id).catch(() => 'failed' as const);
     counts[out] = (counts[out] ?? 0) + 1;
   }
   return counts;

@@ -394,7 +394,10 @@ export interface ListingRow {
   notReadyReasons: string[];
   endReason: string | null;
   quantity: number | null;
+  /** What eBay would be shown now, for comparison with `quantity` (last sent). */
+  ourQuantity?: number | null;
   price: string | null;
+  deliveryCost?: string | null;
   lastSync: string | null;
 }
 
@@ -655,4 +658,93 @@ export function useSendTracking(orderId: string) {
     mutationFn: () => apiFetch(`/ebay/orders/${orderId}/fulfilment`, { method: 'POST' }),
     onSettled: () => qc.invalidateQueries({ queryKey: ['ebay', 'order', orderId] }),
   });
+}
+
+// ---- Section 10: Activity, alerts and bulk actions --------------------------------
+
+export interface EbayActivityRow {
+  id: string;
+  at: string;
+  updatedAt: string;
+  api: string;
+  operation: string;
+  entityType: string;
+  entityId: string;
+  status: string;
+  attempts: number;
+  httpStatus: number | null;
+  error: string | null;
+  request: unknown;
+  response: unknown;
+  completedAt: string | null;
+}
+
+export interface EbayActivityFilter {
+  listingId?: string;
+  orderId?: string;
+  operation?: string;
+  status?: string;
+  q?: string;
+  page?: number;
+}
+
+export function useEbayActivity(filter: EbayActivityFilter) {
+  return useQuery({ queryKey: ['ebay', 'activity', filter], queryFn: () => apiFetch<EbayActivityRow[]>('/ebay/activity', { searchParams: { ...filter } }) });
+}
+
+export function useActivityOperations() {
+  return useQuery({ queryKey: ['ebay', 'activity-operations'], queryFn: () => apiFetch<string[]>('/ebay/activity/operations') });
+}
+
+export interface EbayAlertRow {
+  id: string;
+  kind: string;
+  title: string;
+  severity: 'info' | 'warning' | 'urgent' | string;
+  message: string;
+  entityType: string | null;
+  entityId: string | null;
+  count: number;
+  firstRaisedAt: string;
+  lastRaisedAt: string;
+  sentAt: string | null;
+  resolvedAt: string | null;
+}
+
+export function useEbayAlerts(includeResolved = false) {
+  return useQuery({ queryKey: ['ebay', 'alerts', includeResolved], queryFn: () => apiFetch<EbayAlertRow[]>('/ebay/alerts', { searchParams: { includeResolved: includeResolved ? 'true' : undefined } }) });
+}
+
+export function useResolveAlert() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, string>({
+    mutationFn: (id) => apiFetch(`/ebay/alerts/${id}/resolve`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['ebay', 'alerts'] }),
+  });
+}
+
+export type BulkListingAction = 'sync' | 'list-now' | 'end' | 'set-mode';
+
+export interface BulkListingResult {
+  action: string;
+  listings: number;
+  products: number;
+  synced?: number;
+  published: number;
+  outcomes: Record<string, number>;
+}
+
+export function useBulkListings(channelId: string) {
+  const qc = useQueryClient();
+  return useMutation<BulkListingResult, Error, { action: BulkListingAction; listingIds: string[]; mode?: 'auto' | 'always' | 'never' }>({
+    mutationFn: (body) => apiFetch(`/ebay/channels/${channelId}/listings/bulk`, { method: 'POST', body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['ebay'] }),
+  });
+}
+
+export function describeBulk(r: BulkListingResult): string {
+  if (r.action === 'sync') return `Synced ${r.listings} listing${r.listings === 1 ? '' : 's'}: ${r.synced ?? 0} SKU${r.synced === 1 ? '' : 's'} sent to eBay`;
+  if (r.action === 'set-mode') return `Mode saved for ${r.products} product${r.products === 1 ? '' : 's'}; the hourly check applies it`;
+  const parts = Object.entries(r.outcomes).map(([k, v]) => `${v} ${k.replace('_', ' ')}`);
+  return `${r.action === 'end' ? 'Ending' : 'Listing'} ${r.listings} listing${r.listings === 1 ? '' : 's'}${parts.length ? `: ${parts.join(', ')}` : ''}`;
 }

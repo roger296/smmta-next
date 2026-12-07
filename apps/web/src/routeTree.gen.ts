@@ -77,6 +77,7 @@ import { Route as AuthedIntegrationsEbayNotReadyRouteImport } from './routes/_au
 import { Route as AuthedIntegrationsEbayListingsRouteImport } from './routes/_authed/integrations/ebay/listings'
 import { Route as AuthedIntegrationsEbayDeliveryCostsRouteImport } from './routes/_authed/integrations/ebay/delivery-costs'
 import { Route as AuthedIntegrationsEbayCategoriesRouteImport } from './routes/_authed/integrations/ebay/categories'
+import { Route as AuthedIntegrationsEbayActivityRouteImport } from './routes/_authed/integrations/ebay/activity'
 
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
@@ -442,6 +443,12 @@ const AuthedIntegrationsEbayCategoriesRoute =
     path: '/integrations/ebay/categories',
     getParentRoute: () => AuthedRouteRoute,
   } as any)
+const AuthedIntegrationsEbayActivityRoute =
+  AuthedIntegrationsEbayActivityRouteImport.update({
+    id: '/integrations/ebay/activity',
+    path: '/integrations/ebay/activity',
+    getParentRoute: () => AuthedRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthedIndexRoute
@@ -492,6 +499,7 @@ export interface FileRoutesByFullPath {
   '/supplier-invoices/': typeof AuthedSupplierInvoicesIndexRoute
   '/supplier-orders/': typeof AuthedSupplierOrdersIndexRoute
   '/suppliers/': typeof AuthedSuppliersIndexRoute
+  '/integrations/ebay/activity': typeof AuthedIntegrationsEbayActivityRoute
   '/integrations/ebay/categories': typeof AuthedIntegrationsEbayCategoriesRoute
   '/integrations/ebay/delivery-costs': typeof AuthedIntegrationsEbayDeliveryCostsRoute
   '/integrations/ebay/listings': typeof AuthedIntegrationsEbayListingsRoute
@@ -560,6 +568,7 @@ export interface FileRoutesByTo {
   '/supplier-invoices': typeof AuthedSupplierInvoicesIndexRoute
   '/supplier-orders': typeof AuthedSupplierOrdersIndexRoute
   '/suppliers': typeof AuthedSuppliersIndexRoute
+  '/integrations/ebay/activity': typeof AuthedIntegrationsEbayActivityRoute
   '/integrations/ebay/categories': typeof AuthedIntegrationsEbayCategoriesRoute
   '/integrations/ebay/delivery-costs': typeof AuthedIntegrationsEbayDeliveryCostsRoute
   '/integrations/ebay/listings': typeof AuthedIntegrationsEbayListingsRoute
@@ -631,6 +640,7 @@ export interface FileRoutesById {
   '/_authed/supplier-invoices/': typeof AuthedSupplierInvoicesIndexRoute
   '/_authed/supplier-orders/': typeof AuthedSupplierOrdersIndexRoute
   '/_authed/suppliers/': typeof AuthedSuppliersIndexRoute
+  '/_authed/integrations/ebay/activity': typeof AuthedIntegrationsEbayActivityRoute
   '/_authed/integrations/ebay/categories': typeof AuthedIntegrationsEbayCategoriesRoute
   '/_authed/integrations/ebay/delivery-costs': typeof AuthedIntegrationsEbayDeliveryCostsRoute
   '/_authed/integrations/ebay/listings': typeof AuthedIntegrationsEbayListingsRoute
@@ -702,6 +712,7 @@ export interface FileRouteTypes {
     | '/supplier-invoices/'
     | '/supplier-orders/'
     | '/suppliers/'
+    | '/integrations/ebay/activity'
     | '/integrations/ebay/categories'
     | '/integrations/ebay/delivery-costs'
     | '/integrations/ebay/listings'
@@ -770,6 +781,7 @@ export interface FileRouteTypes {
     | '/supplier-invoices'
     | '/supplier-orders'
     | '/suppliers'
+    | '/integrations/ebay/activity'
     | '/integrations/ebay/categories'
     | '/integrations/ebay/delivery-costs'
     | '/integrations/ebay/listings'
@@ -840,6 +852,7 @@ export interface FileRouteTypes {
     | '/_authed/supplier-invoices/'
     | '/_authed/supplier-orders/'
     | '/_authed/suppliers/'
+    | '/_authed/integrations/ebay/activity'
     | '/_authed/integrations/ebay/categories'
     | '/_authed/integrations/ebay/delivery-costs'
     | '/_authed/integrations/ebay/listings'
@@ -1344,6 +1357,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedIntegrationsEbayCategoriesRouteImport
       parentRoute: typeof AuthedRouteRoute
     }
+    '/_authed/integrations/ebay/activity': {
+      id: '/_authed/integrations/ebay/activity'
+      path: '/integrations/ebay/activity'
+      fullPath: '/integrations/ebay/activity'
+      preLoaderRoute: typeof AuthedIntegrationsEbayActivityRouteImport
+      parentRoute: typeof AuthedRouteRoute
+    }
   }
 }
 
@@ -1428,6 +1448,7 @@ interface AuthedRouteRouteChildren {
   AuthedSupplierInvoicesIndexRoute: typeof AuthedSupplierInvoicesIndexRoute
   AuthedSupplierOrdersIndexRoute: typeof AuthedSupplierOrdersIndexRoute
   AuthedSuppliersIndexRoute: typeof AuthedSuppliersIndexRoute
+  AuthedIntegrationsEbayActivityRoute: typeof AuthedIntegrationsEbayActivityRoute
   AuthedIntegrationsEbayCategoriesRoute: typeof AuthedIntegrationsEbayCategoriesRoute
   AuthedIntegrationsEbayDeliveryCostsRoute: typeof AuthedIntegrationsEbayDeliveryCostsRoute
   AuthedIntegrationsEbayListingsRoute: typeof AuthedIntegrationsEbayListingsRoute
@@ -1485,6 +1506,7 @@ const AuthedRouteRouteChildren: AuthedRouteRouteChildren = {
   AuthedSupplierInvoicesIndexRoute: AuthedSupplierInvoicesIndexRoute,
   AuthedSupplierOrdersIndexRoute: AuthedSupplierOrdersIndexRoute,
   AuthedSuppliersIndexRoute: AuthedSuppliersIndexRoute,
+  AuthedIntegrationsEbayActivityRoute: AuthedIntegrationsEbayActivityRoute,
   AuthedIntegrationsEbayCategoriesRoute: AuthedIntegrationsEbayCategoriesRoute,
   AuthedIntegrationsEbayDeliveryCostsRoute:
     AuthedIntegrationsEbayDeliveryCostsRoute,

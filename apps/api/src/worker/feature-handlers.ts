@@ -34,6 +34,7 @@ import { getSingletonCompanyId } from '../shared/auth/company.js';
 import { installEmailHandlers } from '../modules/email/jobs/handlers.js';
 import { runNightly } from '../modules/analytics/nightly.service.js';
 import { installEbayHandlers } from '../modules/ebay/jobs/handlers.js';
+import { ebayDigestLines } from '../modules/ebay/digest-block.js';
 
 export function installFeatureHandlers(logger: Logger): void {
   installEmailHandlers(logger);
@@ -98,7 +99,8 @@ export function installFeatureHandlers(logger: Logger): void {
   // agent-digest (Prompt 15, §6): assemble + log the owner digest. The email
   // send goes through the transactional pipeline once a recipient is wired.
   setHandler('agent-digest', async () => {
-    logger.info({ digest: await digest.buildDigest() }, 'agent-digest ran');
+    const d = await digest.buildDigest();
+    logger.info({ digest: d, ebay: ebayDigestLines(d.ebay) }, 'agent-digest ran');
   });
 
   // Marketing agent (Prompt 12): nightly cadence recompute + segmentation.

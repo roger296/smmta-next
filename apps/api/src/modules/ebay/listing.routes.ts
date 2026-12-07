@@ -24,15 +24,16 @@ import type { FastifyInstance } from 'fastify';
 import { and, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../../config/database.js';
-import { ebayListingItems, ebayListings, productGroupChannels, productGroups, productListingSettings, products } from '../../db/schema/index.js';
+import { channelDeliveryCosts, ebayListingItems, ebayListings, productGroupChannels, productGroups, productListingSettings, products } from '../../db/schema/index.js';
 import { requireAuth } from '../../shared/middleware/auth.js';
-import { EbayChannelNotFoundError, loadEbayChannel } from './ebay-channels.js';
+import { EbayChannelNotFoundError, listEbayChannels, loadEbayChannel } from './ebay-channels.js';
 import { evaluateChannel, evaluateProducts } from './evaluate.service.js';
 import { STATE_LABELS, type ListingState } from './lifecycle.js';
 import { loadEngineContext } from './listing-context.js';
 import { publishListing } from './publish.service.js';
 import { RulesService, ScopeService, ScopeValidationError } from './scope.service.js';
-import { reconcile } from './stock-sync.service.js';
+import { loadLiveItems, reconcile, targetsFor } from './stock-sync.service.js';
+import type { EbayChannel } from './ebay-channels.js';
 import { SCOPE_LEVELS } from './scope.js';
 
 const chParams = z.object({ id: z.string().uuid() });
@@ -128,53 +129,29 @@ export async function ebayListingRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // ---- Listings ------------------------------------------------------------------
+  const listingsQuery = z.object({ status: z.string().optional(), q: z.string().max(200).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(50) });
   app.get('/ebay/channels/:id/listings', async (req) => {
     const { id } = chParams.parse(req.params);
-    const q = z
-      .object({ status: z.string().optional(), q: z.string().max(200).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(50) })
-      .parse(req.query ?? {});
-    const db = getDb();
-    const where = and(
-      eq(ebayListings.channelId, id),
-      isNull(ebayListings.deletedAt),
-      q.status ? inArray(ebayListings.status, q.status.split(',')) : undefined,
-      q.q ? or(ilike(products.name, `%${q.q}%`), ilike(products.stockCode, `%${q.q}%`), eq(ebayListings.ebayListingId, q.q)) : undefined,
-    );
-    const rows = await db
-      .select({
-        id: ebayListings.id,
-        kind: ebayListings.kind,
-        productId: ebayListings.productId,
-        groupId: ebayListings.groupId,
-        name: products.name,
-        stockCode: products.stockCode,
-        status: ebayListings.status,
-        ebayListingId: ebayListings.ebayListingId,
-        lastError: ebayListings.lastError,
-        lastPublishedAt: ebayListings.lastPublishedAt,
-        deliveryCostId: ebayListings.deliveryCostId,
-        revisionsToday: ebayListings.revisionsToday,
-        notReadyReasons: ebayListings.notReadyReasons,
-        endReason: ebayListings.endReason,
-        quantity: sql<number | null>`(select sum(${ebayListingItems.lastPushedQty})::int from ${ebayListingItems} where ${ebayListingItems.listingId} = ${ebayListings.id} and ${ebayListingItems.state} <> 'removed')`,
-        price: sql<string | null>`(select min(${ebayListingItems.lastPushedPrice})::text from ${ebayListingItems} where ${ebayListingItems.listingId} = ${ebayListings.id} and ${ebayListingItems.state} <> 'removed')`,
-        lastSync: sql<string | null>`(select max(${ebayListingItems.lastPushedAt}) from ${ebayListingItems} where ${ebayListingItems.listingId} = ${ebayListings.id})`,
-      })
-      .from(ebayListings)
-      .leftJoin(products, eq(products.id, ebayListings.productId))
-      .where(where)
-      .orderBy(desc(ebayListings.updatedAt))
-      .limit(q.pageSize)
-      .offset((q.page - 1) * q.pageSize);
-    const [total] = await db.select({ n: sql<number>`count(*)::int` }).from(ebayListings).leftJoin(products, eq(products.id, ebayListings.productId)).where(where);
+    return { success: true, ...(await listListings(id, listingsQuery.parse(req.query ?? {}))) };
+  });
+
+  // The same for the first eBay channel unless one is named (the connector's admin_ebay_listings).
+  app.get('/ebay/listings', async (req) => {
+    const { channelId, ...rest } = z.object({ channelId: z.string().uuid().optional() }).passthrough().parse(req.query ?? {});
+    const id = channelId ?? (await listEbayChannels())[0]?.channel.id;
+    if (!id) return { success: true, data: [], total: 0, page: 1, pageSize: 50 };
+    return { success: true, ...(await listListings(id, listingsQuery.parse(rest))) };
+  });
+
+  // Bulk actions on selected listings: sync now, list now, end, set mode.
+  app.post('/ebay/channels/:id/listings/bulk', async (req) => {
+    const { id } = chParams.parse(req.params);
+    const body = z
+      .object({ action: z.enum(['sync', 'list-now', 'end', 'set-mode']), listingIds: z.array(z.string().uuid()).min(1).max(500), mode: z.enum(['auto', 'always', 'never']).optional() })
+      .refine((b) => b.action !== 'set-mode' || !!b.mode, { message: 'set-mode needs a mode' })
+      .parse(req.body ?? {});
     const ch = await loadEbayChannel(id);
-    return {
-      success: true,
-      data: rows.map((r) => ({ ...r, statusLabel: STATE_LABELS[r.status as ListingState] ?? r.status, ebayUrl: r.ebayListingId ? `${ch.profile.viewItemUrlBase}${r.ebayListingId}` : null })),
-      total: Number(total?.n ?? 0),
-      page: q.page,
-      pageSize: q.pageSize,
-    };
+    return { success: true, data: await bulkAction(ch, body.action, body.listingIds, body.mode) };
   });
 
   app.get('/ebay/channels/:id/not-ready', async (req) => {
@@ -344,4 +321,113 @@ export async function ebayListingRoutes(app: FastifyInstance): Promise<void> {
     const ch = await loadEbayChannel(chParams.parse(req.params).id);
     return { success: true, data: (ch.channel.config?.driftReport as object | undefined) ?? null };
   });
+}
+
+/** What eBay would be shown now for each listing (sum over its live items). */
+async function ourQuantities(ch: EbayChannel, listingIds: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (listingIds.length === 0) return out;
+  const items = await loadLiveItems(ch.channel.id, { listingIds });
+  const targets = await targetsFor(ch, items);
+  for (const it of items) {
+    const t = targets.get(it.productId);
+    if (t) out.set(it.listingId, (out.get(it.listingId) ?? 0) + t.qty);
+  }
+  return out;
+}
+
+export type BulkResult = { action: string; listings: number; products: number; synced?: number; published: number; outcomes: Record<string, number> };
+
+/** Bulk actions from the Listings screen. Ending and modes are stored on the product (or group), so the hourly run keeps them. */
+export async function bulkAction(ch: EbayChannel, action: 'sync' | 'list-now' | 'end' | 'set-mode', listingIds: string[], mode?: 'auto' | 'always' | 'never'): Promise<BulkResult> {
+  const db = getDb();
+  const id = ch.channel.id;
+  const rows = await db.select().from(ebayListings).where(and(eq(ebayListings.channelId, id), inArray(ebayListings.id, listingIds)));
+  const out: BulkResult = { action, listings: rows.length, products: 0, published: 0, outcomes: {} };
+  if (action === 'sync') {
+    const res = await reconcile(id, { listingIds: rows.map((r) => r.id) });
+    out.synced = res.skusSent;
+    return out;
+  }
+  const setMode = action === 'end' ? 'never' : action === 'set-mode' ? mode! : null;
+  const productIds = new Set<string>();
+  for (const l of rows) {
+    if (l.kind === 'group' && l.groupId) {
+      if (setMode) {
+        await db
+          .insert(productGroupChannels)
+          .values({ groupId: l.groupId, channelId: id, listingMode: setMode })
+          .onConflictDoUpdate({ target: [productGroupChannels.groupId, productGroupChannels.channelId], set: { listingMode: setMode, deletedAt: null, updatedAt: new Date() } });
+      }
+      for (const m of await db.select({ id: products.id }).from(products).where(and(eq(products.groupId, l.groupId), isNull(products.deletedAt)))) productIds.add(m.id);
+    } else if (l.productId) {
+      if (setMode) {
+        await db
+          .insert(productListingSettings)
+          .values({ productId: l.productId, channelId: id, listingMode: setMode })
+          .onConflictDoUpdate({ target: [productListingSettings.productId, productListingSettings.channelId], set: { listingMode: setMode, deletedAt: null, updatedAt: new Date() } });
+      }
+      productIds.add(l.productId);
+    }
+  }
+  out.products = productIds.size;
+  if (productIds.size === 0) return out;
+  const { queued } = await evaluateProducts(ch, [...productIds], await loadEngineContext(ch));
+  // Set mode only records the choice; the hourly run publishes. The others act now.
+  if (action !== 'set-mode') {
+    for (const listingId of queued) {
+      const outcome = await publishListing(listingId);
+      out.outcomes[outcome] = (out.outcomes[outcome] ?? 0) + 1;
+      if (outcome === 'published' || outcome === 'ended') out.published++;
+    }
+  }
+  return out;
+}
+
+/** One page of a channel's listings, with our quantity beside the last one sent to eBay. */
+export async function listListings(id: string, q: { status?: string; q?: string; page: number; pageSize: number }) {
+  const db = getDb();
+  const where = and(
+    eq(ebayListings.channelId, id),
+    isNull(ebayListings.deletedAt),
+    q.status ? inArray(ebayListings.status, q.status.split(',')) : undefined,
+    q.q ? or(ilike(products.name, `%${q.q}%`), ilike(products.stockCode, `%${q.q}%`), eq(ebayListings.ebayListingId, q.q)) : undefined,
+  );
+  const rows = await db
+    .select({
+      id: ebayListings.id,
+      kind: ebayListings.kind,
+      productId: ebayListings.productId,
+      groupId: ebayListings.groupId,
+      name: products.name,
+      stockCode: products.stockCode,
+      status: ebayListings.status,
+      ebayListingId: ebayListings.ebayListingId,
+      lastError: ebayListings.lastError,
+      lastPublishedAt: ebayListings.lastPublishedAt,
+      deliveryCostId: ebayListings.deliveryCostId,
+      revisionsToday: ebayListings.revisionsToday,
+      notReadyReasons: ebayListings.notReadyReasons,
+      endReason: ebayListings.endReason,
+      quantity: sql<number | null>`(select sum(${ebayListingItems.lastPushedQty})::int from ${ebayListingItems} where ${ebayListingItems.listingId} = ${ebayListings.id} and ${ebayListingItems.state} <> 'removed')`,
+      price: sql<string | null>`(select min(${ebayListingItems.lastPushedPrice})::text from ${ebayListingItems} where ${ebayListingItems.listingId} = ${ebayListings.id} and ${ebayListingItems.state} <> 'removed')`,
+      lastSync: sql<string | null>`(select max(${ebayListingItems.lastPushedAt}) from ${ebayListingItems} where ${ebayListingItems.listingId} = ${ebayListings.id})`,
+      deliveryCost: channelDeliveryCosts.cost,
+    })
+    .from(ebayListings)
+    .leftJoin(products, eq(products.id, ebayListings.productId))
+    .leftJoin(channelDeliveryCosts, eq(channelDeliveryCosts.id, ebayListings.deliveryCostId))
+    .where(where)
+    .orderBy(desc(ebayListings.updatedAt))
+    .limit(q.pageSize)
+    .offset((q.page - 1) * q.pageSize);
+  const [total] = await db.select({ n: sql<number>`count(*)::int` }).from(ebayListings).leftJoin(products, eq(products.id, ebayListings.productId)).where(where);
+  const ch = await loadEbayChannel(id);
+  const ours = await ourQuantities(ch, rows.map((r) => r.id));
+  return {
+    data: rows.map((r) => ({ ...r, ourQuantity: ours.get(r.id) ?? null, statusLabel: STATE_LABELS[r.status as ListingState] ?? r.status, ebayUrl: r.ebayListingId ? `${ch.profile.viewItemUrlBase}${r.ebayListingId}` : null })),
+    total: Number(total?.n ?? 0),
+    page: q.page,
+    pageSize: q.pageSize,
+  };
 }

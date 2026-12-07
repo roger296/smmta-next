@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
-import { NOT_READY_LABELS, describeSync, useEbayListings, useEvaluateNow, useNotReady, useSyncListing, type ListingRow, type NotReadyGroup } from './api';
+import { NOT_READY_LABELS, describeBulk, describeSync, useBulkListings, useEbayListings, useEvaluateNow, useNotReady, useSyncListing, type BulkListingAction, type ListingRow, type NotReadyGroup } from './api';
 import { ChannelPicker, useEbayChannel } from './channel-picker';
 
 const STATUSES = [
@@ -24,57 +24,125 @@ const STATUSES = [
 
 const variantFor = (status: string) => (status === 'error' ? 'destructive' : status === 'active' ? 'default' : status === 'ended' || status === 'not_eligible' ? 'outline' : 'secondary');
 
-export function ListingsTable({ rows, onSync, busy }: { rows: ListingRow[]; onSync?: (listingId: string) => void; busy?: boolean }) {
+export interface ListingsTableProps {
+  rows: ListingRow[];
+  onSync?: (listingId: string) => void;
+  busy?: boolean;
+  /** Ticked rows, for the bulk actions. */
+  selected?: Set<string>;
+  onSelect?: (ids: Set<string>) => void;
+}
+
+export function ListingsTable({ rows, onSync, busy, selected, onSelect }: ListingsTableProps) {
   if (rows.length === 0) return <p className="text-sm text-[var(--color-muted-foreground)]">No listings match.</p>;
+  const toggle = (id: string) => {
+    if (!selected || !onSelect) return;
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    onSelect(next);
+  };
+  const allTicked = !!selected && rows.every((r) => selected.has(r.id));
   return (
     <table className="w-full text-sm">
       <thead>
         <tr className="text-left text-[var(--color-muted-foreground)]">
+          {onSelect ? (
+            <th className="w-6">
+              <input type="checkbox" aria-label="Select all" checked={allTicked} onChange={() => onSelect(allTicked ? new Set() : new Set(rows.map((r) => r.id)))} />
+            </th>
+          ) : null}
           <th className="py-1">Product</th>
           <th>Status</th>
-          <th>Quantity on eBay</th>
+          <th title="Last sent to eBay, and what would be sent now">On eBay / ours</th>
           <th>Price</th>
+          <th>Delivery</th>
           <th>Last sync</th>
           <th>Problem</th>
           <th />
         </tr>
       </thead>
       <tbody>
-        {rows.map((r) => (
-          <tr key={r.id} className="border-t border-[var(--color-border)]">
-            <td className="py-1">
-              {r.productId ? (
-                <Link to="/products/$id" params={{ id: r.productId }} className="underline-offset-2 hover:underline">
-                  {r.name ?? r.stockCode}
-                </Link>
-              ) : (
-                (r.name ?? 'Product group')
-              )}
-              {r.stockCode ? <span className="ml-1 text-xs text-[var(--color-muted-foreground)]">{r.stockCode}</span> : null}
-            </td>
-            <td>
-              <Badge variant={variantFor(r.status)}>{r.statusLabel}</Badge>
-            </td>
-            <td>{r.quantity ?? '—'}</td>
-            <td>{r.price ? `£${r.price}` : '—'}</td>
-            <td>{r.lastSync ? new Date(r.lastSync).toLocaleString('en-GB') : '—'}</td>
-            <td className="text-[var(--color-destructive)]">{r.lastError ?? (r.status === 'not_ready' ? r.notReadyReasons[0] : r.status === 'ended' ? r.endReason : '')}</td>
-            <td className="space-x-2 text-right">
-              {onSync && r.ebayListingId && r.status !== 'ended' ? (
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => onSync(r.id)}>
-                  Sync now
-                </Button>
+        {rows.map((r) => {
+          const differs = r.ourQuantity != null && r.quantity != null && r.ourQuantity !== r.quantity;
+          return (
+            <tr key={r.id} className="border-t border-[var(--color-border)]">
+              {onSelect ? (
+                <td>
+                  <input type="checkbox" aria-label={`Select ${r.name ?? r.stockCode ?? r.id}`} checked={!!selected?.has(r.id)} onChange={() => toggle(r.id)} />
+                </td>
               ) : null}
-              {r.ebayUrl ? (
-                <a href={r.ebayUrl} target="_blank" rel="noreferrer" className="text-sm underline">
-                  Open on eBay
-                </a>
-              ) : null}
-            </td>
-          </tr>
-        ))}
+              <td className="py-1">
+                {r.productId ? (
+                  <Link to="/products/$id" params={{ id: r.productId }} className="underline-offset-2 hover:underline">
+                    {r.name ?? r.stockCode}
+                  </Link>
+                ) : r.groupId ? (
+                  <Link to="/product-groups/$id" params={{ id: r.groupId }} className="underline-offset-2 hover:underline">
+                    {r.name ?? 'Product group'}
+                  </Link>
+                ) : (
+                  (r.name ?? 'Product group')
+                )}
+                {r.stockCode ? <span className="ml-1 text-xs text-[var(--color-muted-foreground)]">{r.stockCode}</span> : null}
+              </td>
+              <td>
+                <Badge variant={variantFor(r.status)}>{r.statusLabel}</Badge>
+              </td>
+              <td data-testid={`qty-${r.id}`} className={differs ? 'font-medium text-[var(--color-destructive)]' : undefined} title={differs ? 'Different: the next sync sends ours' : undefined}>
+                {r.quantity ?? '—'} / {r.ourQuantity ?? '—'}
+              </td>
+              <td>{r.price ? `£${r.price}` : '—'}</td>
+              <td>{r.deliveryCost ? `£${r.deliveryCost}` : '—'}</td>
+              <td>{r.lastSync ? new Date(r.lastSync).toLocaleString('en-GB') : '—'}</td>
+              <td className="text-[var(--color-destructive)]">{r.lastError ?? (r.status === 'not_ready' ? r.notReadyReasons[0] : r.status === 'ended' ? r.endReason : '')}</td>
+              <td className="space-x-2 text-right">
+                {onSync && r.ebayListingId && r.status !== 'ended' ? (
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => onSync(r.id)}>
+                    Sync now
+                  </Button>
+                ) : null}
+                {r.ebayUrl ? (
+                  <a href={r.ebayUrl} target="_blank" rel="noreferrer" className="text-sm underline">
+                    Open on eBay
+                  </a>
+                ) : null}
+              </td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
+  );
+}
+
+export function BulkBar({ count, onAction, busy }: { count: number; onAction: (action: BulkListingAction, mode?: 'auto' | 'always' | 'never') => void; busy?: boolean }) {
+  const [mode, setMode] = React.useState<'auto' | 'always' | 'never'>('auto');
+  if (count === 0) return null;
+  return (
+    <div role="toolbar" aria-label="Bulk actions" className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] p-2 text-sm">
+      <span>{count} selected</span>
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => onAction('sync')}>
+        Sync now
+      </Button>
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => onAction('list-now')}>
+        List now
+      </Button>
+      <Button size="sm" variant="destructive" disabled={busy} onClick={() => onAction('end')}>
+        End (and set to Never)
+      </Button>
+      <label className="flex items-center gap-1">
+        Mode
+        <select aria-label="Mode" className="rounded-md border border-[var(--color-border)] px-2 py-1" value={mode} onChange={(e) => setMode(e.target.value as 'auto' | 'always' | 'never')}>
+          <option value="auto">Automatic (rules decide)</option>
+          <option value="always">Always list</option>
+          <option value="never">Never list</option>
+        </select>
+      </label>
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => onAction('set-mode', mode)}>
+        Set mode
+      </Button>
+    </div>
   );
 }
 
@@ -115,6 +183,8 @@ export function ListingsPanel() {
   const listings = useEbayListings(channel?.channelId, { status: status || undefined, q: q || undefined });
   const evaluate = useEvaluateNow(channel?.channelId ?? '');
   const sync = useSyncListing(channel?.channelId ?? '');
+  const bulk = useBulkListings(channel?.channelId ?? '');
+  const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const { toast } = useToast();
   if (!channel) return <p className="text-sm">No eBay channel is set up.</p>;
   return (
@@ -139,7 +209,23 @@ export function ListingsPanel() {
           Check now
         </Button>
       </div>
-      <ListingsTable rows={listings.data ?? []} busy={sync.isPending} onSync={(id) => sync.mutate(id, { onSuccess: (r) => toast({ title: describeSync(r) }), onError: (e) => toast({ title: 'Not synced', description: e.message, variant: 'destructive' }) })} />
+      <BulkBar
+        count={selected.size}
+        busy={bulk.isPending}
+        onAction={(action, mode) =>
+          bulk.mutate(
+            { action, listingIds: [...selected], mode },
+            { onSuccess: (r) => { toast({ title: describeBulk(r) }); setSelected(new Set()); }, onError: (e) => toast({ title: 'Not done', description: e.message, variant: 'destructive' }) },
+          )
+        }
+      />
+      <ListingsTable
+        rows={listings.data ?? []}
+        busy={sync.isPending}
+        selected={selected}
+        onSelect={setSelected}
+        onSync={(id) => sync.mutate(id, { onSuccess: (r) => toast({ title: describeSync(r) }), onError: (e) => toast({ title: 'Not synced', description: e.message, variant: 'destructive' }) })}
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDigest } from '@/features/digest/use-digest';
+import { EbayDigestCard } from '@/features/ebay/digest-card';
 
 /** Daily digest, on demand (SPEC §6, §17.9) — the solo-operator cockpit. */
 export const Route = createFileRoute('/_authed/digest/')({
@@ -57,6 +58,8 @@ function DigestPage() {
         <Stat label="Renewals (7d)" value={d.upcomingRenewals} />
         <Stat label="Job failures" value={d.jobFailures} tone={d.jobFailures > 0 ? 'warn' : undefined} />
       </div>
+
+      <EbayDigestCard block={d.ebay} />
 
       <Card>
         <CardHeader className="pb-2">

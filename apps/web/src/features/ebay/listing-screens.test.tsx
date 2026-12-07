@@ -52,7 +52,7 @@ describe('ListingsTable', () => {
       />,
     );
     expect(screen.getByText('Active')).toBeInTheDocument();
-    expect(screen.getByText('7')).toBeInTheDocument();
+    expect(screen.getByTestId('qty-l1')).toHaveTextContent('7 / —');
     expect(screen.getByText('£19.99')).toBeInTheDocument();
     expect(screen.getByText('Invalid category')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Open on eBay' })).toHaveLength(1);
