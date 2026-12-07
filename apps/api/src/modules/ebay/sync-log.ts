@@ -17,7 +17,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { getDb } from '../../config/database.js';
 import { ebaySyncLog } from '../../db/schema/index.js';
 import { getSingletonCompanyId } from '../../shared/auth/company.js';
-import { EbayAmbiguousError, EbayHttpError, type EbayApi } from '../../integrations/ebay/index.js';
+import { EbayAmbiguousError, EbayHttpError, EbayMalformedReplyError, type EbayApi } from '../../integrations/ebay/index.js';
 
 export interface LoggedCall {
   channelId?: string | null;
@@ -183,7 +183,9 @@ export async function runLogged<T>(call: LoggedCall, fn: () => Promise<T>, opts:
     await finish(call.key, 'succeeded', { result });
     return { status: 'succeeded', result, skipped: false, reconciled: false };
   } catch (err) {
-    await finish(call.key, err instanceof EbayAmbiguousError ? 'ambiguous' : 'failed', { error: err });
+    // A wrong-shaped reply came after eBay answered 2xx: the change may have happened.
+    const unknown = err instanceof EbayAmbiguousError || err instanceof EbayMalformedReplyError;
+    await finish(call.key, unknown ? 'ambiguous' : 'failed', { error: err });
     throw err;
   }
 }
