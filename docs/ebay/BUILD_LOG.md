@@ -235,3 +235,22 @@ Bug-fix pass: 16 bugs fixed, one commit each, plus one test-isolation fix (7dcf6
 - In uncommitted code, the e2e flow leaked an order that broke the storefront seed test; fixed before commit.
 - Findings left open, each with what Roger needs to do: BLOCKERS B-11.2. No `BLOCKED` skips existed from earlier sections. Sandbox smoke: written, not run (no credentials), B-11.1.
 Commit: e0c31d5
+
+## Section 12 - Handover - DONE 2026-12-07T12:32:20Z
+Built: `docs/ebay/HANDOVER.md`, in the runbook's order:
+1. What was built, with a table of every section: commit, tests and bugs fixed.
+2. The decisions taken outside Part B, consolidated from every section.
+3. Blockers B-0.1 to B-11.2, each with its action.
+4. The SPEC open questions answered by a default, with the default and where to change it.
+5. The eBay-side checklist, including policies and International Shipping.
+6. The sandbox checklist.
+7. The production pilot checklist: merge, tag and deploy together; dry-run a day; ten products on Always; switches on; seven days; widen one category at a time.
+8. What to watch in the first month.
+9. How to stop it: Pause and each switch, and what each leaves running.
+10. Ten connector requests.
+Decisions taken: none beyond those listed in the handover.
+Tests: documentation only. The branch's last gate run is section 11's.
+Bug-fix pass: 0 found, 0 fixed (every route, command and screen label the handover names was checked against the code).
+Commit: 88513b3
+
+All sections 0 to 12 are DONE. Per decision B31 the branch has been pushed after every section. No pull request, merge, tag or deploy was made.
