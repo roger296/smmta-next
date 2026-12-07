@@ -188,3 +188,50 @@ Decisions taken: one email per alert row, not a batch, so each cause is sent onc
 Tests: `ops.test.ts` (15): alert sent once, counted on repeats, sent again after resolving; recipient fallback and no recipient; a failed send retried; email escaping and link; poll watch raised once and resolved, quiet while import is off; listing ended by eBay; drift_found; listing_error after three refusals; the digest block with and without activity, and in the payload; Activity and alert routes; listings' our quantity and delivery cost, bulk sync, bulk end (Never, ended on eBay), set-mode validation; the three connector tools' routes return the documented shape (and the existing docs test ties tools to the document); plus two bug-fix tests. Web `ops-screens.test.tsx` (8): Activity filters, the call table and its detail, the alert list, our quantity and delivery cost, ticks and bulk actions, the digest card quiet, busy and absent. Every SPEC alert has a triggering test: order_import_failed (order-import), ebay_cancellation_held and its reminder (cancellation), ebay_dispatch_late (fulfilment), token_expiring and authorisation_revoked (foundation, notifications), order_poll_stale, drift_found, listing_ended_by_ebay and listing_error (ops); also order_stock_gone (order-import) and ebay_tracking_missing (fulfilment). Gate: typecheck at the 6 baseline errors; all eBay tests pass; other failures are the baseline groups, each passing alone on a fresh DB except agent.service's four baseline failures. Web: 187 tests pass.
 Bug-fix pass: (1) cancellation, return and inquiry notifications stored while order import was off were never replayed when it came on: the poll replayed only ORDER_CONFIRMATION. Fix: the poll replays every order topic. (2) one replayed row whose handler threw stopped the replay and the order poll after it. Fix: counted and skipped. (3) turning import on after a long break raised a false "no order poll for 30 minutes" alert before the first poll. Fix: the 30 minutes count from when the watch first saw import on (`orderPollWatchSince`). Failing tests first for (1) and (3); (2) is covered by the replay path.
 Commit: 022b75a
+
+## Section 11 - Full verification pass - DONE 2026-12-07T12:31:54Z
+Built: `modules/ebay/e2e-flow.ts` (the 13-step flow), `e2e.test.ts`, `scripts/ebay/e2e-fake.ts`, `scripts/ebay/load-test.ts`, `drills.test.ts`, `bugbash.test.ts`, `scripts/ebay/sandbox-smoke.ts`; migration 0065 (three indexes).
+Decisions taken: the reconcile makes one bulk call per changed listing, so each sync-log row covers one listing; the runbook's "exactly 50 calls" for 50 changed listings holds (batching across listings is in IDEAS). The e2e flow lives in `src/` so the script and the test share it. Two of the review findings are logged decisions (revocation revokes every account; a live listing that becomes Not ready stays up), so they are left as they are and listed in B-11.2 with the others not fixed.
+Tests:
+- End to end: `scripts/ebay/e2e-fake.ts` passes all 13 steps on a freshly migrated database (`ebay_e2e`), and so does `e2e.test.ts` in the gate.
+- Load (fresh `ebay_load` database, fake eBay, 100,000 products in 10,000 groups plus 5,000 live single SKUs). Seed 48.7 s. Full evaluate 58.1 s before the indexes and 50.8 s after: 100,000 looked at, 10,000 group listings queued. Incremental after 100 changes 0.3 s, looking at exactly the 100 (price changes travel with the stock sync, so none queued a revision). Reconcile over 5,000 live SKUs with 50 changed: 5.9–6.9 s, **50 SKUs sent in exactly 50 calls**. Scans found: free stock per product (`stock_items` by product, a seq scan over 315,000 rows) and "changed since" (`products.updated_at`, `stock_items.updated_at`). Indexes added: `stock_items (product_id, status)`, `stock_items (updated_at)`, `products (updated_at)`. Free stock for 1,000 products went from 44 ms to 6 ms, and "changed since" is now an index scan.
+- Drills (each a test, all pass):
+  - Ten minutes of 500s from eBay: no watermark advance, then the quantity, the queued listing and the order all go through once.
+  - Every notification delivered three times: one row, one import event, one order.
+  - A cancellation before its order (cancellation.test.ts).
+  - The access token expiring mid-run: refreshed once, the run finishes.
+  - A rate-limit window: the pass stops, keeps its marks, makes no call inside the window, and finishes after it.
+  - A worker dying half-way through a publish (stale in-progress claims): the restart reads eBay back; no second publish or offer, same listing id.
+- Audits (all pass):
+  - (a) No eBay address or HTTP call outside `integrations/ebay`. The only eBay address is the site profile's display link base `viewItemUrlBase`; there is no `fetch` in `modules/ebay`.
+  - (b) No Trading API, Platform Notifications or Post-Order API; the search hits were false positives (`getItemAspectsForCategory`, a comment).
+  - (c) No site literals: the no-site-literals test passes.
+  - (d) No `production` or `live` in any default, fixture or env file: `EBAY_ENV=sandbox`, `EBAY_LISTING_MODE` is empty, and the schema defaults to sandbox and unset.
+  - (e) Fixtures and logs: every address is `@example.com`; no tokens; the fake's phone number is in Ofcom's drama range; sync-log excerpts are redacted (tested).
+  - (f) Every `setHandler` in the eBay handlers is in the registry or the schedule, and every `EBAY_*` key in `env.ts` is in `.env.example`.
+  - (g) Every call that changes something on eBay sits inside `runLogged` and behind the guard. Reads (taxonomy, policy lists, public key, order reads) are not logged by design, and order reads are guarded.
+- Regression: the full D6 sequence plus apps/web.
+  - Typecheck is at the baseline's 6 errors.
+  - The best run had 10 failures, all in the section 0 baseline list (12), with 0 skipped. Others vary with file order, but every non-eBay failure passes alone on a fresh database, except agent.service (baseline) and image-upload (needs another file's seed, B-4.1).
+  - No baseline-passing test now fails or is skipped. Web: lint clean, 187 tests pass. All 20 eBay test files pass (331+ tests).
+- Bug bash: three independent reviews of the branch (client and notifications; listing; stock, orders, tracking and cancellations), then my own fixes, each test first.
+Bug-fix pass: 16 bugs fixed, one commit each, plus one test-isolation fix (7dcf6e1).
+- (1) 2c968bb: an eBay sale left our record of eBay's quantity too high (drop-ship SKUs drifted down until the nightly check).
+- (2) e7aa7da: my first fix for (1) could leave eBay showing more than we have when our push landed between sale and import (found by the outage drill); the quantity is now unknown, and unknown is always sent.
+- (3) 696f612: a wrong-shaped 2xx reply to a change was logged as failed and resent blind.
+- (4) 9fea748: dry-run overwrote unknown-outcome rows.
+- (5) 6c41642: a re-raised alert kept its lower severity.
+- (6) 87068fd: a reply lost after a 2xx was a plain error.
+- (7) 8cca77f: a notification could be handled twice at once (now claimed).
+- (8) 8f4c936: content changed back to an earlier version was skipped.
+- (9) d697cca: ending a listing whose publish had an unknown outcome left it live on eBay.
+- (10) c7a8bf6: the channel's snapshot age was never applied to drop-ship rules.
+- (11) b4ac028: bulk List now checked the rules.
+- (12) 3f5f0ec: a cancelled order held part-allocated kept its units.
+- (13) 8fd2507: a stock mark made during a push pass was wiped.
+- (14) 14ecf9e: the nightly check's correction could undo a sale made while it ran.
+- (15) 710623c: a rate-limited parcel was treated as refused and never resent.
+- (16) 434e40d: the alert wording for a shipped order with no invoice.
+- In uncommitted code, the e2e flow leaked an order that broke the storefront seed test; fixed before commit.
+- Findings left open, each with what Roger needs to do: BLOCKERS B-11.2. No `BLOCKED` skips existed from earlier sections. Sandbox smoke: written, not run (no credentials), B-11.1.
+Commit: e0c31d5
