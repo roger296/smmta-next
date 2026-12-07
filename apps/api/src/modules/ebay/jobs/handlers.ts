@@ -12,6 +12,7 @@ import { publishListing } from '../publish.service.js';
 import { handleStockLevelChanged, runDriftCheck, runStockSync } from '../stock-sync.service.js';
 import { importWithAttempts, runOrderPoll } from '../order-import.service.js';
 import { replayWaiting } from '../inbox.js';
+import { pushFulfilment, runDispatchWatch, sweepPendingFulfilments } from '../fulfilment.service.js';
 import '../order-notifications.js';
 
 export function installEbayHandlers(logger: Logger): void {
@@ -66,6 +67,26 @@ export function installEbayHandlers(logger: Logger): void {
     for (const r of await runOrderPoll()) {
       if (r.imported || r.failed) log.info(r, 'eBay orders polled');
     }
+  });
+
+  setHandler('ebay-fulfilment-push', async (data) => {
+    const payload = await eventPayload<{ orderId?: string }>(data);
+    if (!payload?.orderId) return;
+    const out = await pushFulfilment(payload.orderId);
+    if (out.status === 'refused') log.info({ orderId: payload.orderId, reason: out.reason }, 'eBay tracking not sent');
+    else if (out.status === 'done' && out.parcels.some((p) => p.outcome === 'no-tracking' || p.outcome === 'failed')) {
+      log.warn({ orderId: payload.orderId, parcels: out.parcels }, 'eBay tracking not sent for every parcel');
+    }
+  });
+
+  setHandler('ebay-fulfilment-sweep', async () => {
+    const res = await sweepPendingFulfilments();
+    if (res.pushed || res.errors) log.info(res, 'eBay tracking sent for parcels missed earlier');
+  });
+
+  setHandler('ebay-dispatch-watch', async () => {
+    const res = await runDispatchWatch();
+    if (res.late) log.warn(res, 'eBay orders close to their dispatch-by time and not shipped');
   });
 
   setHandler('ebay-notification-process', async (data) => {

@@ -38,3 +38,8 @@ One entry per item the unattended build could not resolve: id, section, what was
 - **Done instead:** eBay orders use a new opt-in "gross pricing" option on `OrderService.create` (the storefront's convention). The other imports are unchanged, as runbook D4 requires.
 - **Roger:** decide whether those connectors should pass the same option.
 
+
+## B-8.1 eBay carrier codes and the "Other" carrier not confirmed (section 8)
+- **Found:** the Fulfillment API takes `shippingCarrierCode` from the Trading API's ShippingCarrierCodeType (GeteBayDetails, ShippingCarrierDetails), which is not among the downloaded references. Its create request has no field for a carrier's name.
+- **Done instead:** the courier map (Connection screen → Couriers; channel setting `carrierMap`) is seeded with Royal Mail → `RoyalMail`, Parcelforce → `Parcelforce`, DPD / DPD UK → `DPD`, Evri / Hermes → `Hermes`, DHL, UPS, Yodel, FedEx. An unmapped courier is sent as `Other` and the courier's name goes in an order note, not to eBay. Marked UNVERIFIED in `apps/api/src/modules/ebay/carriers.ts`.
+- **Roger:** during the sandbox check, compare the map with GeteBayDetails for EBAY_GB (in particular whether Evri has its own code now) and correct it on the Connection screen.

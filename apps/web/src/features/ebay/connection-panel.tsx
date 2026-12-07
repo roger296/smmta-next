@@ -19,6 +19,7 @@ import {
 } from './api';
 import { NotificationsCard } from './notifications-card';
 import { PolicyPickers } from './policy-pickers';
+import { CourierMapCard } from './courier-map';
 
 function formatDate(iso: string | null): string {
   if (!iso) return '—';
@@ -201,7 +202,10 @@ export function EbayConnectionPanel() {
         ))
       )}
       {data.channels.map((ch) => (
-        <PolicyPickers key={`p-${ch.channelId}`} channel={ch} />
+        <React.Fragment key={`p-${ch.channelId}`}>
+          <PolicyPickers channel={ch} />
+          <CourierMapCard channel={ch} />
+        </React.Fragment>
       ))}
       <NotificationsCard channelId={data.channels.find((c) => c.account?.status === 'connected')?.channelId ?? null} />
       <SwitchesCard status={data} />

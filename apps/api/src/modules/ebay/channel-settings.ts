@@ -4,6 +4,7 @@
  * the defaults here apply until a person changes them.
  */
 import { z } from 'zod';
+import { DEFAULT_CARRIER_MAP } from './carriers.js';
 
 const nullableId = z.string().min(1).nullable().default(null);
 
@@ -27,8 +28,8 @@ export const ebayChannelSettingsSchema = z.object({
   /** The seller's existing policies, chosen on the Connection screen (B11). */
   paymentPolicyId: nullableId,
   returnPolicyId: nullableId,
-  /** Our courier name (lower case) → eBay carrier code (section 8). */
-  carrierMap: z.record(z.string()).default({}),
+  /** Our courier name → eBay carrier code (section 8). Seeded with the couriers in the codebase. */
+  carrierMap: z.record(z.string()).default({ ...DEFAULT_CARRIER_MAP }),
   /** Above this many revisions in a day, only decreases are sent (SPEC: 200 of eBay's 250). */
   revisionSoftLimit: z.number().int().positive().default(200),
   /** eBay's domestic shipping service code for postage policies; empty = the site profile's. */

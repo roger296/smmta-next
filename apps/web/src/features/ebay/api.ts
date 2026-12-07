@@ -596,6 +596,21 @@ export interface EbayOrderBlock {
   cancelState: string | null;
   fulfilmentPushedAt: string | null;
   lines: Array<{ lineItemId: string; sku: string; quantity: number }>;
+  /** Tracking per parcel (section 8). */
+  parcels?: EbayParcelStatus[];
+}
+
+export interface EbayParcelStatus {
+  key: string;
+  source: 'warehouse' | 'supplier';
+  shipped: boolean;
+  courierName: string | null;
+  trackingNumber: string | null;
+  lineCount: number;
+  /** succeeded, failed, ambiguous, in_progress, dry_run, not_sent, no_tracking, not_shipped */
+  status: string;
+  sentAt: string | null;
+  error: string | null;
 }
 
 export function useOrderErrors() {
@@ -620,4 +635,13 @@ export function useResolveOrderError() {
 
 export function useEbayOrderBlock(orderId: string, enabled: boolean) {
   return useQuery({ queryKey: ['ebay', 'order', orderId], enabled, queryFn: () => apiFetch<EbayOrderBlock | null>(`/ebay/orders/${orderId}`) });
+}
+
+/** Send again: upload tracking for the order's shipped parcels now. */
+export function useSendTracking(orderId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ status: string; reason?: string; allSent?: boolean }, Error, void>({
+    mutationFn: () => apiFetch(`/ebay/orders/${orderId}/fulfilment`, { method: 'POST' }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['ebay', 'order', orderId] }),
+  });
 }

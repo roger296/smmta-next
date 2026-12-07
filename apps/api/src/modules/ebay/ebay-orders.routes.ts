@@ -4,13 +4,15 @@
  *   GET  /ebay/order-errors?includeResolved=true   orders that could not be imported
  *   POST /ebay/order-errors/:id/retry              import it again now
  *   POST /ebay/order-errors/:id/resolve            mark it dealt with by hand
- *   GET  /ebay/orders/:orderId                     the order page's eBay block
+ *   GET  /ebay/orders/:orderId                     the order page's eBay block (with tracking per parcel)
+ *   POST /ebay/orders/:orderId/fulfilment          Send again: upload tracking for shipped parcels now
  *   POST /ebay/channels/:id/orders/poll            run the order poll now
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireAuth } from '../../shared/middleware/auth.js';
 import { EbayChannelNotFoundError, loadEbayChannel } from './ebay-channels.js';
+import { fulfilmentStatus, pushFulfilment } from './fulfilment.service.js';
 import { EbayOrderImportError, linkForOrder, listOrderErrors, markErrorResolved, pollOrders, retryImport } from './order-import.service.js';
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -55,8 +57,21 @@ export async function ebayOrderRoutes(app: FastifyInstance): Promise<void> {
         cancelState: link.cancelState,
         fulfilmentPushedAt: link.fulfilmentPushedAt,
         lines: link.lineItems.map((l) => ({ lineItemId: l.lineItemId, sku: l.sku, quantity: l.quantity })),
+        parcels: (await fulfilmentStatus(id)) ?? [],
       },
     };
+  });
+
+  app.post('/ebay/orders/:id/fulfilment', async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    try {
+      const out = await pushFulfilment(id);
+      if (out.status === 'not-ebay') return reply.status(404).send({ success: false, error: 'Not an eBay order' });
+      return { success: true, data: out };
+    } catch (err) {
+      // Unknown outcome or eBay trouble: recorded; the next try reads eBay back first.
+      return reply.status(502).send({ success: false, error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   app.post('/ebay/channels/:id/orders/poll', async (req) => {

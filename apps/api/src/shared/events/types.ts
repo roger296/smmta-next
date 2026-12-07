@@ -73,6 +73,9 @@ export const DOMAIN_EVENT_TYPES = [
   'stock.level_changed',
   // eBay: an order should be imported (from the ORDER_CONFIRMATION webhook).
   'ebay.order_import_requested',
+  // eBay: tell eBay about shipped parcels of an order (a supplier parcel
+  // shipped, or Send again on the order page). order.dispatched also does.
+  'ebay.fulfilment_push_requested',
 ] as const;
 
 export type DomainEventType = (typeof DOMAIN_EVENT_TYPES)[number];

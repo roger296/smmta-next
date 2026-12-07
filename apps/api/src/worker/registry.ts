@@ -42,6 +42,8 @@ export const HANDLER_QUEUES = [
   'ebay-stock-push',
   // eBay: import one order (from the ORDER_CONFIRMATION webhook).
   'ebay-order-import',
+  // eBay: upload courier and tracking for an order's shipped parcels.
+  'ebay-fulfilment-push',
 ] as const;
 
 export type HandlerQueue = (typeof HANDLER_QUEUES)[number];
@@ -73,7 +75,8 @@ export const EVENT_HANDLERS: Partial<Record<DomainEventType, HandlerQueue[]>> = 
   // A released order gets the pick note and label it was refused while held.
   'order.released': ['create-pick-note', 'create-shipping-label'],
   // A shipped order tells the customer, with the courier and tracking number.
-  'order.dispatched': ['send-dispatch-email'],
+  // eBay orders also get their tracking uploaded (other orders: the job does nothing).
+  'order.dispatched': ['send-dispatch-email', 'ebay-fulfilment-push'],
   // Email system (modules/email).
   'email.contact_created': ['email-verify'],
   // eBay integration: a stored webhook event is processed by topic.
@@ -82,6 +85,7 @@ export const EVENT_HANDLERS: Partial<Record<DomainEventType, HandlerQueue[]>> = 
   // Free stock may have fallen: eBay is told within the minute (modules/ebay).
   'stock.level_changed': ['ebay-stock-push'],
   'ebay.order_import_requested': ['ebay-order-import'],
+  'ebay.fulfilment_push_requested': ['ebay-fulfilment-push'],
 };
 
 /**
@@ -174,6 +178,9 @@ export const RETRY_POLICY: Record<string, { retryLimit: number; retryDelay: numb
   // then the order waits in Order errors with an alert. Duplicates are refused
   // by the unique eBay order link, so a retry can never import twice.
   'ebay-order-import': { retryLimit: 2, retryDelay: 60 },
+  // Keyed per order and parcel in ebay_sync_log; an unknown outcome is read
+  // back from eBay before anything is sent again.
+  'ebay-fulfilment-push': { retryLimit: 6, retryDelay: 120 },
 };
 
 export const DEFAULT_RETRY = { retryLimit: 3, retryDelay: 15 } as const;

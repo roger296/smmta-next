@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { OrderErrorsTable } from './order-errors-panel';
-import { EbayOrderBlockView } from './order-card';
+import { EbayOrderBlockView, ParcelList } from './order-card';
+import { CourierMapEditor } from './courier-map';
 
 describe('OrderErrorsTable', () => {
   it('shows each failed order with its reason, and Retry / Mark resolved', () => {
@@ -23,5 +24,43 @@ describe('EbayOrderBlockView', () => {
     expect(screen.getByText('maker_jo')).toBeInTheDocument();
     expect(screen.getByText('Due within a day')).toBeInTheDocument();
     expect(screen.getByText('Not yet')).toBeInTheDocument();
+  });
+});
+
+describe('ParcelList', () => {
+  const base = { courierName: 'Royal Mail', trackingNumber: 'AB123', lineCount: 1, error: null, sentAt: null };
+  it('shows when tracking reached eBay, a parcel with no tracking, and Send again', () => {
+    const onSend = vi.fn();
+    render(
+      <ParcelList
+        onSend={onSend}
+        parcels={[
+          { ...base, key: 'wh', source: 'warehouse', shipped: true, status: 'succeeded', sentAt: '2026-12-07T10:00:00Z' },
+          { ...base, key: 'so:1', source: 'supplier', shipped: true, status: 'no_tracking', trackingNumber: null, lineCount: 2 },
+        ]}
+      />,
+    );
+    expect(screen.getByTestId('parcel-wh')).toHaveTextContent(/On eBay since/);
+    expect(screen.getByTestId('parcel-so:1')).toHaveTextContent('No tracking number, so not sent');
+    fireEvent.click(screen.getByRole('button', { name: 'Send again' }));
+    expect(onSend).toHaveBeenCalled();
+  });
+
+  it('offers no Send again once every shipped parcel is on eBay', () => {
+    render(<ParcelList onSend={vi.fn()} parcels={[{ ...base, key: 'wh', source: 'warehouse', shipped: true, status: 'succeeded' }]} />);
+    expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull();
+  });
+});
+
+describe('CourierMapEditor', () => {
+  it('edits, adds and removes couriers and saves the map', () => {
+    const onSave = vi.fn();
+    render(<CourierMapEditor map={{ 'Royal Mail': 'RoyalMail', DPD: 'DPD' }} onSave={onSave} />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Add courier' }));
+    fireEvent.change(screen.getByLabelText('Courier 2'), { target: { value: 'Yodel' } });
+    fireEvent.change(screen.getByLabelText('eBay code 2'), { target: { value: 'Yodel' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save courier map' }));
+    expect(onSave).toHaveBeenCalledWith({ 'Royal Mail': 'RoyalMail', Yodel: 'Yodel' });
   });
 });
