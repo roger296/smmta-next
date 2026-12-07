@@ -3,7 +3,9 @@
  * specific to eBay; the channel-keyed tables that any marketplace could reuse
  * (accounts, scope, rules, delivery costs) live beside `channels`.
  */
-import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
+import { date, decimal, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { productGroups, products } from './products.js';
 import { pk, companyId, auditTimestamps } from './common.js';
 import { channelAccounts, channels } from './channels.js';
 import { categories } from './reference.js';
@@ -160,5 +162,79 @@ export const ebayCategoryMap = pgTable(
   },
   (t) => ({
     ebayCategoryMapChannelCategoryUnq: uniqueIndex('ebay_category_map_channel_category_unq').on(t.channelId, t.categoryId),
+  }),
+);
+
+/**
+ * One row per eBay listing (docs/ebay/SPEC.md § Listing life cycle). `status`
+ * is the life-cycle state (not_eligible, not_ready, queued, active,
+ * out_of_stock, ended, error); `desired_state` is what the last evaluation
+ * wants (listed or ended), which the publish job carries out.
+ */
+export const ebayListings = pgTable(
+  'ebay_listings',
+  {
+    id: pk(),
+    companyId: companyId(),
+    channelId: uuid('channel_id').notNull().references(() => channels.id, { onDelete: 'cascade' }),
+    /** single or group */
+    kind: varchar('kind', { length: 10 }).notNull(),
+    productId: uuid('product_id').references(() => products.id, { onDelete: 'set null' }),
+    groupId: uuid('group_id').references(() => productGroups.id, { onDelete: 'set null' }),
+    /** For a group split by colour (section 5): which part; empty for one listing. */
+    splitKey: varchar('split_key', { length: 100 }).notNull().default(''),
+    inventoryItemGroupKey: varchar('inventory_item_group_key', { length: 100 }),
+    ebayListingId: varchar('ebay_listing_id', { length: 40 }),
+    status: varchar('status', { length: 20 }).notNull().default('not_eligible'),
+    desiredState: varchar('desired_state', { length: 10 }).notNull().default('listed'),
+    ebayCategoryId: varchar('ebay_category_id', { length: 30 }),
+    deliveryCostId: uuid('delivery_cost_id'),
+    contentHash: varchar('content_hash', { length: 64 }),
+    publishedHash: varchar('published_hash', { length: 64 }),
+    notReadyReasons: jsonb('not_ready_reasons').$type<string[]>().notNull().default([]),
+    revisionsToday: integer('revisions_today').notNull().default(0),
+    revisionsDay: date('revisions_day'),
+    lastError: text('last_error'),
+    errorCount: integer('error_count').notNull().default(0),
+    outOfStockSince: timestamp('out_of_stock_since', { withTimezone: true }),
+    endReason: varchar('end_reason', { length: 60 }),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    lastEvaluatedAt: timestamp('last_evaluated_at', { withTimezone: true }),
+    lastPublishedAt: timestamp('last_published_at', { withTimezone: true }),
+    ...auditTimestamps,
+  },
+  (t) => ({
+    ebayListingsSingleUnq: uniqueIndex('ebay_listings_single_unq').on(t.channelId, t.productId).where(sql`kind = 'single' AND deleted_at IS NULL`),
+    ebayListingsGroupUnq: uniqueIndex('ebay_listings_group_unq').on(t.channelId, t.groupId, t.splitKey).where(sql`kind = 'group' AND deleted_at IS NULL`),
+    ebayListingsStatusIdx: index('ebay_listings_status_idx').on(t.channelId, t.status),
+  }),
+);
+
+/**
+ * One row per SKU on a listing. Also the ONLY map from an eBay SKU back to a
+ * product: order import finds the product here, never by matching a stock
+ * code (SPEC § Other eBay sites, item 3). A SKU belongs to one live listing.
+ */
+export const ebayListingItems = pgTable(
+  'ebay_listing_items',
+  {
+    id: pk(),
+    listingId: uuid('listing_id').notNull().references(() => ebayListings.id, { onDelete: 'cascade' }),
+    channelId: uuid('channel_id').notNull().references(() => channels.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'cascade' }),
+    sku: varchar('sku', { length: 60 }).notNull(),
+    offerId: varchar('offer_id', { length: 40 }),
+    lastPushedQty: integer('last_pushed_qty'),
+    lastPushedPrice: decimal('last_pushed_price', { precision: 10, scale: 2 }),
+    currency: varchar('currency', { length: 3 }).notNull(),
+    lastPushedAt: timestamp('last_pushed_at', { withTimezone: true }),
+    /** pending, active, removed */
+    state: varchar('state', { length: 12 }).notNull().default('pending'),
+    ...auditTimestamps,
+  },
+  (t) => ({
+    ebayListingItemsSkuUnq: uniqueIndex('ebay_listing_items_channel_sku_unq').on(t.channelId, t.sku).where(sql`state <> 'removed'`),
+    ebayListingItemsProductUnq: uniqueIndex('ebay_listing_items_channel_product_unq').on(t.channelId, t.productId).where(sql`state <> 'removed'`),
+    ebayListingItemsListingIdx: index('ebay_listing_items_listing_idx').on(t.listingId),
   }),
 );
