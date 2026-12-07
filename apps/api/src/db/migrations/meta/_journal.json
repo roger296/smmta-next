@@ -428,6 +428,13 @@
       "when": 1796633182612,
       "tag": "0060_ebay_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796633827770,
+      "tag": "0061_ebay_mapping",
+      "breakpoints": true
     }
   ]
 }

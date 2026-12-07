@@ -18,6 +18,7 @@ import {
   type EbayStatus,
 } from './api';
 import { NotificationsCard } from './notifications-card';
+import { PolicyPickers } from './policy-pickers';
 
 function formatDate(iso: string | null): string {
   if (!iso) return '—';
@@ -199,6 +200,9 @@ export function EbayConnectionPanel() {
           />
         ))
       )}
+      {data.channels.map((ch) => (
+        <PolicyPickers key={`p-${ch.channelId}`} channel={ch} />
+      ))}
       <NotificationsCard channelId={data.channels.find((c) => c.account?.status === 'connected')?.channelId ?? null} />
       <SwitchesCard status={data} />
     </div>

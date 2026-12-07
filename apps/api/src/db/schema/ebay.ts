@@ -6,6 +6,7 @@
 import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
 import { pk, companyId, auditTimestamps } from './common.js';
 import { channelAccounts, channels } from './channels.js';
+import { categories } from './reference.js';
 
 /**
  * Every outbound eBay call: audit, idempotency and retry. Mirrors
@@ -128,5 +129,36 @@ export const ebayNotifications = pgTable(
   (t) => ({
     ebayNotificationsIdUnq: uniqueIndex('ebay_notifications_notification_id_unq').on(t.notificationId),
     ebayNotificationsTopicIdx: index('ebay_notifications_topic_status_idx').on(t.topic, t.status),
+  }),
+);
+
+/**
+ * Our category → an eBay site's category (docs/ebay/SPEC.md § Data model).
+ * Mapped by a person (decision B17). The site's item specifics for the eBay
+ * category are cached here with the time they were fetched; `default_aspects`
+ * holds values that apply to every product in the category; `size_map` turns
+ * our size values into the site's allowed ones.
+ */
+export const ebayCategoryMap = pgTable(
+  'ebay_category_map',
+  {
+    id: pk(),
+    companyId: companyId(),
+    channelId: uuid('channel_id').notNull().references(() => channels.id, { onDelete: 'cascade' }),
+    categoryId: uuid('category_id').notNull().references(() => categories.id, { onDelete: 'cascade' }),
+    ebayCategoryId: varchar('ebay_category_id', { length: 30 }).notNull(),
+    ebayCategoryName: varchar('ebay_category_name', { length: 300 }),
+    /** eBay condition, e.g. NEW (decision B16). */
+    condition: varchar('condition', { length: 40 }).notNull().default('NEW'),
+    defaultAspects: jsonb('default_aspects').$type<Record<string, string[]>>().notNull().default({}),
+    sizeMap: jsonb('size_map').$type<Record<string, string>>().notNull().default({}),
+    /** The site's name for the size specific in this category (e.g. "Size"). */
+    sizeAspectName: varchar('size_aspect_name', { length: 100 }),
+    aspects: jsonb('aspects'),
+    aspectsFetchedAt: timestamp('aspects_fetched_at', { withTimezone: true }),
+    ...auditTimestamps,
+  },
+  (t) => ({
+    ebayCategoryMapChannelCategoryUnq: uniqueIndex('ebay_category_map_channel_category_unq').on(t.channelId, t.categoryId),
   }),
 );

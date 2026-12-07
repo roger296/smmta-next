@@ -31,3 +31,4 @@ export * from './shop-messaging.js';
 export * from './analytics.js';
 // eBay integration (docs/ebay/SPEC.md)
 export * from './ebay.js';
+export * from './marketplace-listing.js';

@@ -68,6 +68,7 @@ import { healthRoutes } from './modules/health/health.routes.js';
 import { digestRoutes } from './modules/digest/digest.routes.js';
 import { ebayPublicRoutes, ebayRoutes } from './modules/ebay/ebay.routes.js';
 import { ebayWebhookRoutes } from './modules/ebay/webhook.routes.js';
+import { ebayMappingRoutes } from './modules/ebay/mapping.routes.js';
 
 import { installApiExtensions } from './shared/extensions/load.js';
 
@@ -263,6 +264,7 @@ export async function buildApp() {
   // eBay integration (docs/ebay/SPEC.md): admin routes (JWT), and the public
   // consent callback eBay sends the browser to, outside /api/v1.
   await app.register(ebayRoutes, { prefix: '/api/v1' });
+  await app.register(ebayMappingRoutes, { prefix: '/api/v1' });
   await app.register(ebayPublicRoutes, { prefix: '/api' });
   // eBay notifications (signature-checked, no sign-in), at both webhook prefixes.
   await app.register(ebayWebhookRoutes, { prefix: '/api' });
