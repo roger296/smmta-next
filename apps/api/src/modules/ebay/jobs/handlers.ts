@@ -13,6 +13,7 @@ import { handleStockLevelChanged, runDriftCheck, runStockSync } from '../stock-s
 import { importWithAttempts, runOrderPoll } from '../order-import.service.js';
 import { replayWaiting } from '../inbox.js';
 import { pushFulfilment, runDispatchWatch, sweepPendingFulfilments } from '../fulfilment.service.js';
+import { checkCancellation, runCancellationReminders } from '../cancellation.service.js';
 import '../order-notifications.js';
 
 export function installEbayHandlers(logger: Logger): void {
@@ -82,6 +83,18 @@ export function installEbayHandlers(logger: Logger): void {
   setHandler('ebay-fulfilment-sweep', async () => {
     const res = await sweepPendingFulfilments();
     if (res.pushed || res.errors) log.info(res, 'eBay tracking sent for parcels missed earlier');
+  });
+
+  setHandler('ebay-cancellation', async (data) => {
+    const payload = await eventPayload<{ channelId?: string; ebayOrderId?: string; cancellationId?: string | null }>(data);
+    if (!payload?.channelId || !payload.ebayOrderId) return;
+    const out = await checkCancellation(payload.channelId, payload.ebayOrderId, { cancellationId: payload.cancellationId ?? null });
+    if (out.status === 'applied' && out.action !== 'none') log.info({ ebayOrderId: payload.ebayOrderId, action: out.action, result: out.result }, 'eBay cancellation handled');
+  });
+
+  setHandler('ebay-cancellation-reminder', async () => {
+    const res = await runCancellationReminders();
+    if (res.reminded) log.warn(res, 'eBay cancellation requests still waiting after 24 hours');
   });
 
   setHandler('ebay-dispatch-watch', async () => {

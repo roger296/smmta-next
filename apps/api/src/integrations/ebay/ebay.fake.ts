@@ -209,6 +209,39 @@ export class FakeEbay implements EbayGateway {
     this.ebayOrders.set(order.orderId, clone(order));
   }
 
+  /** A buyer (or eBay) asks to cancel an order: a REQUESTED cancellation, and the order's cancel state IN_PROGRESS. */
+  requestCancellation(orderId: string, opts: { requester?: string } = {}): EbayContractCancellation {
+    const c: EbayContractCancellation = { cancellationId: `cx-${randomUUID().slice(0, 8)}`, status: 'REQUESTED', requester: opts.requester ?? 'BUYER', requestedAt: new Date().toISOString(), closedAt: null, orderIds: [orderId] };
+    this.cancellations.set(c.cancellationId, c);
+    this.syncCancelStatus(c);
+    return clone(c);
+  }
+
+  /** eBay closes a cancellation by itself (completed, or the buyer withdrew it). */
+  closeCancellation(cancellationId: string, to: 'COMPLETED' | 'DECLINED'): void {
+    const c = this.cancellations.get(cancellationId);
+    if (!c) throw new Error(`FakeEbay: no cancellation ${cancellationId}`);
+    c.status = to;
+    c.closedAt = new Date().toISOString();
+    this.syncCancelStatus(c);
+  }
+
+  /** The Fulfillment API's view of a cancellation on the order (cancelStatus). */
+  private syncCancelStatus(c: EbayContractCancellation): void {
+    for (const orderId of c.orderIds) {
+      const o = this.ebayOrders.get(orderId);
+      if (!o) continue;
+      const requestState = c.status === 'COMPLETED' ? 'COMPLETED' : c.status === 'DECLINED' ? 'REJECTED' : 'REQUESTED';
+      const others = (o.cancelStatus?.cancelRequests ?? []).filter((r) => r.cancelRequestId !== c.cancellationId);
+      o.cancelStatus = {
+        cancelState: c.status === 'COMPLETED' ? 'CANCELED' : c.status === 'DECLINED' ? 'NONE_REQUESTED' : 'IN_PROGRESS',
+        ...(c.status === 'COMPLETED' ? { cancelledDate: c.closedAt ?? new Date().toISOString() } : {}),
+        cancelRequests: [...others, { cancelRequestId: c.cancellationId, cancelInitiator: c.requester, cancelRequestState: requestState, cancelRequestedDate: c.requestedAt }],
+      };
+      o.lastModifiedDate = new Date().toISOString();
+    }
+  }
+
   quantityOf(sku: string): number | undefined {
     return this.inventoryItems.get(sku)?.availability?.shipToLocationAvailability?.quantity;
   }
@@ -430,7 +463,8 @@ export class FakeEbay implements EbayGateway {
           if (!this.ebayOrders.has(orderId)) return { ok: false, errorType: 'OrderNotFoundError', errorCode: 'ORDER_NOT_FOUND', message: 'Order not found' };
           const c: EbayContractCancellation = { cancellationId: `cx-${randomUUID().slice(0, 8)}`, status: 'COMPLETED', requester: 'SELLER', requestedAt: new Date().toISOString(), closedAt: new Date().toISOString(), orderIds: [orderId] };
           this.cancellations.set(c.cancellationId, c);
-          return { ok: true, cancellation: c };
+          this.syncCancelStatus(c);
+          return { ok: true, cancellation: clone(c) };
         }),
       sellerContractCancellations: (ctx, opts) =>
         this.run('sellerContractCancellations', ctx, [opts], () =>
@@ -464,6 +498,7 @@ export class FakeEbay implements EbayGateway {
     if (c.status !== 'REQUESTED') return { ok: false, errorType: 'ContractCancellationActionNotPermittedError', errorCode: 'NOT_PERMITTED', message: `Cancellation is ${c.status}` };
     c.status = to;
     c.closedAt = new Date().toISOString();
+    this.syncCancelStatus(c);
     return { ok: true, cancellation: clone(c) };
   }
 }

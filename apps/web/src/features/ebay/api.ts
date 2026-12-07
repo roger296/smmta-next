@@ -637,6 +637,17 @@ export function useEbayOrderBlock(orderId: string, enabled: boolean) {
   return useQuery({ queryKey: ['ebay', 'order', orderId], enabled, queryFn: () => apiFetch<EbayOrderBlock | null>(`/ebay/orders/${orderId}`) });
 }
 
+export type EbayCancelReason = 'BUYER_REQUESTED' | 'OUT_OF_STOCK' | 'SHIPPING_ADDRESS_ISSUES' | 'UNPAID_CONTRACT';
+
+/** Cancel on eBay: a seller cancellation with a reason; the order is cancelled here too. */
+export function useCancelOnEbay(orderId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ status: 'cancelled' | 'held'; reason?: string }, Error, EbayCancelReason>({
+    mutationFn: (reason) => apiFetch(`/ebay/orders/${orderId}/cancel`, { method: 'POST', body: { reason } }),
+    onSettled: () => qc.invalidateQueries(),
+  });
+}
+
 /** Send again: upload tracking for the order's shipped parcels now. */
 export function useSendTracking(orderId: string) {
   const qc = useQueryClient();

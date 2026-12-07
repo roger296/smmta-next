@@ -76,6 +76,9 @@ export const DOMAIN_EVENT_TYPES = [
   // eBay: tell eBay about shipped parcels of an order (a supplier parcel
   // shipped, or Send again on the order page). order.dispatched also does.
   'ebay.fulfilment_push_requested',
+  // eBay: check one imported order's cancellation (from the
+  // ORDER_CANCELLATION_ACTIVITY webhook); the poll checks inline.
+  'ebay.cancellation_check_requested',
 ] as const;
 
 export type DomainEventType = (typeof DOMAIN_EVENT_TYPES)[number];

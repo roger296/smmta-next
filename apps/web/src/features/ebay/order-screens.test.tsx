@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { OrderErrorsTable } from './order-errors-panel';
-import { EbayOrderBlockView, ParcelList } from './order-card';
+import { CancelOnEbay, EbayOrderBlockView, ParcelList } from './order-card';
 import { CourierMapEditor } from './courier-map';
 
 describe('OrderErrorsTable', () => {
@@ -62,5 +62,17 @@ describe('CourierMapEditor', () => {
     fireEvent.change(screen.getByLabelText('eBay code 2'), { target: { value: 'Yodel' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save courier map' }));
     expect(onSave).toHaveBeenCalledWith({ 'Royal Mail': 'RoyalMail', Yodel: 'Yodel' });
+  });
+});
+
+describe('CancelOnEbay', () => {
+  it('warns about the seller rating and sends the chosen reason', () => {
+    const onCancel = vi.fn();
+    render(<CancelOnEbay onCancel={onCancel} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel on eBay' }));
+    expect(screen.getByText(/counts against your seller rating, which affects/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'OUT_OF_STOCK' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel the order on eBay' }));
+    expect(onCancel).toHaveBeenCalledWith('OUT_OF_STOCK');
   });
 });

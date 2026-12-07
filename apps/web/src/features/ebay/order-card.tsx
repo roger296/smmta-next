@@ -2,11 +2,12 @@
  * The eBay block on an order page: eBay order number, dispatch-by date, buyer
  * username, tracking per parcel with Send again, and (section 9) cancellation.
  */
+import * as React from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
-import { useEbayOrderBlock, useSendTracking, type EbayOrderBlock, type EbayParcelStatus } from './api';
+import { useCancelOnEbay, useEbayOrderBlock, useSendTracking, type EbayCancelReason, type EbayOrderBlock, type EbayParcelStatus } from './api';
 
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '—');
 
@@ -91,10 +92,55 @@ export function ParcelList({ parcels, onSend, sending }: { parcels: EbayParcelSt
   );
 }
 
+const CANCEL_REASONS: Array<{ value: EbayCancelReason; label: string }> = [
+  { value: 'OUT_OF_STOCK', label: 'Out of stock (counts against your seller rating)' },
+  { value: 'BUYER_REQUESTED', label: 'The buyer asked to cancel' },
+  { value: 'SHIPPING_ADDRESS_ISSUES', label: 'Problem with the delivery address' },
+  { value: 'UNPAID_CONTRACT', label: 'The buyer has not paid' },
+];
+
+export function CancelOnEbay({ onCancel, busy }: { onCancel: (reason: EbayCancelReason) => void; busy?: boolean }) {
+  const [open, setOpen] = React.useState(false);
+  const [reason, setReason] = React.useState<EbayCancelReason>('BUYER_REQUESTED');
+  if (!open) {
+    return (
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        Cancel on eBay
+      </Button>
+    );
+  }
+  return (
+    <div role="group" aria-label="Cancel on eBay" className="space-y-2 rounded-md border border-[var(--color-border)] p-3 text-sm">
+      <p className="text-[var(--color-destructive)]">
+        This cancels the order on eBay and here, and refunds the buyer. A cancellation because something is out of stock counts against your seller rating, which affects where your listings appear.
+      </p>
+      <label className="flex items-center gap-2">
+        Reason
+        <select aria-label="Reason" className="rounded-md border border-[var(--color-border)] px-2 py-1" value={reason} onChange={(e) => setReason(e.target.value as EbayCancelReason)}>
+          {CANCEL_REASONS.map((r) => (
+            <option key={r.value} value={r.value}>
+              {r.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="flex gap-2">
+        <Button size="sm" variant="destructive" disabled={busy} onClick={() => onCancel(reason)}>
+          Cancel the order on eBay
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          Keep the order
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function EbayOrderCard({ orderId, sourceChannel }: { orderId: string; sourceChannel: string | null | undefined }) {
   const isEbay = sourceChannel === 'EBAY';
   const block = useEbayOrderBlock(orderId, isEbay);
   const send = useSendTracking(orderId);
+  const cancel = useCancelOnEbay(orderId);
   const { toast } = useToast();
   if (!isEbay || !block.data) return null;
   const onSend = () =>
@@ -115,6 +161,20 @@ export function EbayOrderCard({ orderId, sourceChannel }: { orderId: string; sou
       <CardContent>
         <EbayOrderBlockView data={block.data} />
         <ParcelList parcels={block.data.parcels ?? []} onSend={onSend} sending={send.isPending} />
+        {block.data.cancelState !== 'CANCELED' && !(block.data.parcels ?? []).some((p) => p.shipped) ? (
+          <div className="mt-3">
+            <CancelOnEbay
+              busy={cancel.isPending}
+              onCancel={(reason) =>
+                cancel.mutate(reason, {
+                  onSuccess: (r) =>
+                    toast(r.status === 'cancelled' ? { title: 'Cancelled on eBay' } : { title: 'Not cancelled: the order is on hold', description: r.reason, variant: 'destructive' }),
+                  onError: (e) => toast({ title: 'Not cancelled', description: e.message, variant: 'destructive' }),
+                })
+              }
+            />
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );

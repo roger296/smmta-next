@@ -388,14 +388,16 @@ export async function pollOrders(channelId: string, now: Date = new Date()): Pro
     const page = await ebay.getOrders(ctx, { modifiedSince: since.toISOString(), limit: 50, offset });
     for (const order of page.orders) {
       out.looked++;
-      if (order.orderPaymentStatus !== 'PAID' && order.orderPaymentStatus !== 'PARTIALLY_REFUNDED') {
-        out.skipped++;
-        continue;
-      }
+      // An order already imported is checked again whatever its payment state:
+      // a cancelled order is usually refunded by the time the poll sees it.
       const link = await linkFor(ch.channel.id, order.orderId);
       if (link) {
         out.duplicates++;
         for (const hook of seenAgainHooks) await hook(ch, order, link);
+        continue;
+      }
+      if (order.orderPaymentStatus !== 'PAID' && order.orderPaymentStatus !== 'PARTIALLY_REFUNDED') {
+        out.skipped++;
         continue;
       }
       const r = await importWithAttempts(ch.channel.id, order.orderId, { order });

@@ -32,7 +32,8 @@ export interface EbayNotificationEnvelope {
 export interface NotificationHandler {
   /** Order topics wait while EBAY_ORDER_IMPORT_ENABLED is off. */
   needsOrderImport: boolean;
-  handle: (row: NotificationRow) => Promise<'processed' | 'ignored'>;
+  /** 'held': kept for later (e.g. its order is not imported yet); replayed when it can be applied. */
+  handle: (row: NotificationRow) => Promise<'processed' | 'ignored' | 'held'>;
 }
 
 const handlers = new Map<string, NotificationHandler>();

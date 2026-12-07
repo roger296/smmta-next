@@ -44,6 +44,8 @@ export const HANDLER_QUEUES = [
   'ebay-order-import',
   // eBay: upload courier and tracking for an order's shipped parcels.
   'ebay-fulfilment-push',
+  // eBay: apply the cancellation decision for one order.
+  'ebay-cancellation',
 ] as const;
 
 export type HandlerQueue = (typeof HANDLER_QUEUES)[number];
@@ -86,6 +88,7 @@ export const EVENT_HANDLERS: Partial<Record<DomainEventType, HandlerQueue[]>> = 
   'stock.level_changed': ['ebay-stock-push'],
   'ebay.order_import_requested': ['ebay-order-import'],
   'ebay.fulfilment_push_requested': ['ebay-fulfilment-push'],
+  'ebay.cancellation_check_requested': ['ebay-cancellation'],
 };
 
 /**
@@ -181,6 +184,8 @@ export const RETRY_POLICY: Record<string, { retryLimit: number; retryDelay: numb
   // Keyed per order and parcel in ebay_sync_log; an unknown outcome is read
   // back from eBay before anything is sent again.
   'ebay-fulfilment-push': { retryLimit: 6, retryDelay: 120 },
+  // State-keyed: a repeat acts once; approve is keyed per cancellation id.
+  'ebay-cancellation': { retryLimit: 5, retryDelay: 60 },
 };
 
 export const DEFAULT_RETRY = { retryLimit: 3, retryDelay: 15 } as const;

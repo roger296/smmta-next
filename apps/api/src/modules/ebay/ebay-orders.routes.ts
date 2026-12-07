@@ -6,6 +6,7 @@
  *   POST /ebay/order-errors/:id/resolve            mark it dealt with by hand
  *   GET  /ebay/orders/:orderId                     the order page's eBay block (with tracking per parcel)
  *   POST /ebay/orders/:orderId/fulfilment          Send again: upload tracking for shipped parcels now
+ *   POST /ebay/orders/:orderId/cancel              Cancel on eBay (seller cancellation with a reason)
  *   POST /ebay/channels/:id/orders/poll            run the order poll now
  */
 import type { FastifyInstance } from 'fastify';
@@ -13,6 +14,7 @@ import { z } from 'zod';
 import { requireAuth } from '../../shared/middleware/auth.js';
 import { EbayChannelNotFoundError, loadEbayChannel } from './ebay-channels.js';
 import { fulfilmentStatus, pushFulfilment } from './fulfilment.service.js';
+import { cancelOnEbay } from './cancellation.service.js';
 import { EbayOrderImportError, linkForOrder, listOrderErrors, markErrorResolved, pollOrders, retryImport } from './order-import.service.js';
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -72,6 +74,14 @@ export async function ebayOrderRoutes(app: FastifyInstance): Promise<void> {
       // Unknown outcome or eBay trouble: recorded; the next try reads eBay back first.
       return reply.status(502).send({ success: false, error: err instanceof Error ? err.message : String(err) });
     }
+  });
+
+  app.post('/ebay/orders/:id/cancel', async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    const { reason } = z.object({ reason: z.enum(['BUYER_REQUESTED', 'OUT_OF_STOCK', 'SHIPPING_ADDRESS_ISSUES', 'UNPAID_CONTRACT']) }).parse(req.body ?? {});
+    const out = await cancelOnEbay(id, reason);
+    if (out.status === 'refused') return reply.status(409).send({ success: false, error: out.reason });
+    return { success: true, data: out };
   });
 
   app.post('/ebay/channels/:id/orders/poll', async (req) => {
