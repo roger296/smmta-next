@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { getDb } from '../../config/database.js';
 import { channelDeliveryCosts, customerOrders, ebayListingItems, ebayListings, ebayOrderLinks, orderLines, supplierProducts, suppliers } from '../../db/schema/index.js';
 import { getSingletonCompanyId } from '../../shared/auth/company.js';
@@ -32,6 +32,9 @@ afterEach(async () => {
   const ids = links.map((l) => l.orderId);
   if (ids.length) {
     await db.delete(ebayOrderLinks).where(inArray(ebayOrderLinks.orderId, ids));
+    await db.execute(sql`DELETE FROM order_notes WHERE order_id = ANY(${sql.raw(`ARRAY[${ids.map((i) => `'${i}'::uuid`).join(',')}]`)})`);
+    await db.execute(sql`DELETE FROM order_holds WHERE order_id = ANY(${sql.raw(`ARRAY[${ids.map((i) => `'${i}'::uuid`).join(',')}]`)})`);
+    await db.execute(sql`UPDATE stock_items SET status = 'IN_STOCK', sales_order_id = NULL WHERE sales_order_id = ANY(${sql.raw(`ARRAY[${ids.map((i) => `'${i}'::uuid`).join(',')}]`)})`);
     await db.delete(orderLines).where(inArray(orderLines.orderId, ids));
     await db.delete(customerOrders).where(inArray(customerOrders.id, ids));
   }
@@ -233,5 +236,29 @@ describe('bug bash: rules and bulk actions', () => {
     const id = l?.id ?? (await getDb().select().from(ebayListings).where(and(eq(ebayListings.channelId, r.channelId), eq(ebayListings.productId, p))))[0]!.id;
     const out = await bulkAction(await loadEbayChannel(r.channelId), 'list-now', [id]);
     expect(out.outcomes).toMatchObject({ published: 1 });
+  });
+});
+
+describe('bug bash: cancellations', () => {
+  it('a cancelled order that was held part-allocated releases its units', async () => {
+    const { stockItems } = await import('../../db/schema/index.js');
+    const { checkCancellation } = await import('./cancellation.service.js');
+    const p = await r.product({ stock: 5, attributes: { size: 'L' } });
+    await r.include('product', p);
+    await evaluateChannel(await loadEbayChannel(r.channelId), { productIds: [p] });
+    const [l] = await getDb().select().from(ebayListings).where(and(eq(ebayListings.channelId, r.channelId), eq(ebayListings.productId, p)));
+    await publishListing(l!.id);
+    const [item] = await getDb().select().from(ebayListingItems).where(eq(ebayListingItems.listingId, l!.id));
+    const order = r.fake.buy(item!.sku, 3, { orderId: `27-bbcx-${r.run}` });
+    await r.setStock(p, 1); // only one left by the time it is imported
+    const out = await importEbayOrder(r.channelId, order.orderId);
+    const orderId = (out as { orderId: string }).orderId;
+    const [o] = await getDb().select().from(customerOrders).where(eq(customerOrders.id, orderId));
+    expect(o!.status).not.toBe('ALLOCATED');
+    expect(await getDb().select().from(stockItems).where(and(eq(stockItems.salesOrderId, orderId), eq(stockItems.status, 'ALLOCATED')))).toHaveLength(1);
+    const cx = r.fake.requestCancellation(order.orderId);
+    r.fake.closeCancellation(cx.cancellationId, 'COMPLETED');
+    await checkCancellation(r.channelId, order.orderId);
+    expect(await getDb().select().from(stockItems).where(and(eq(stockItems.salesOrderId, orderId), eq(stockItems.status, 'ALLOCATED')))).toHaveLength(0);
   });
 });

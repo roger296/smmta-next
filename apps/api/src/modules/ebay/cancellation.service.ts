@@ -36,6 +36,7 @@ import { getEbay, type EbayCancellationReason, type EbayCancellationResult, type
 import { getSingletonCompanyId } from '../../shared/auth/company.js';
 import { emitDomainEvent } from '../../shared/events/emit.js';
 import { OrderService } from '../orders/order.service.js';
+import { StockItemService } from '../products/stock-item.service.js';
 import { OrderHoldService } from '../orders/order-hold.service.js';
 import { InvoiceService } from '../orders/invoice.service.js';
 import { raiseAlert, resolveAlert } from './alerts.js';
@@ -259,6 +260,9 @@ async function cancelLocally(ch: EbayChannel, link: typeof ebayOrderLinks.$infer
   const db = getDb();
   // changeStatus releases allocated stock (only while the order is allocated, so once).
   await new OrderService().changeStatus(orderId, companyId, 'CANCELLED');
+  // changeStatus releases stock only for an Allocated order; a held eBay order
+  // stays Confirmed with some units taken, so release whatever it still holds.
+  await new StockItemService().deallocateFromOrder(companyId, orderId);
   const dropped = await db
     .update(supplierOrders)
     .set({ status: 'CANCELLED', updatedAt: new Date() })
