@@ -8,3 +8,6 @@ Improvements noticed during the build and deliberately not built (runbook D11, d
 - A free-postage option for a weight band or supplier (cost 0, shown as free postage on eBay), with the readiness check still requiring a row (section 3).
 - Withdraw (delete) the eBay postage policy when a delivery cost row is removed, once no listing uses it (section 3).
 
+- A "Convert to one listing" action for a group whose members are listed singly: end the singles and list the group as variations, keeping the old item numbers in a note (section 5).
+- Show variants held back from a group listing (unmapped size, price outside the rules) in the Not ready list with their reasons (section 5).
+

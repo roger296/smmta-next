@@ -102,3 +102,23 @@ Tests: 118 added in the API (98 pure: scope table with every level and every tie
 Bug-fix pass: 3 found, 3 fixed with tests: (1) a live listing whose revision eBay refused (status Error) was treated as not live, so leaving scope only marked it not eligible and the listing stayed up on eBay unmaintained; (2) with no stock anywhere a warehouse-only product's source flipped to "supplier", making its delivery cost unresolvable, so the listing never showed Out of stock and the 30-day end could not start; (3) the evaluate job used the en-GB locale literal for date formatting, caught by the site-literal test.
 Commit: 85b8243
 
+## Section 5 - Variation listings - DONE 2026-12-07T09:51:26Z
+Built:
+- apps/api/src/modules/ebay/group-engine.ts (decideGroup, splitByColour, aspectNameFor, priceAllowed, groupItemKey), group-facts.ts (loadGroupInputs, groupIdsOf)
+- evaluate.service.ts: groups are decided together (applyGroupPart); singles path unchanged for ungrouped products and for groups that stay as singles
+- publish.service.ts: publishGroup (variant items and offers, removals at quantity zero then dropped from the group then their offers deleted, the item group, publish by group, end by group)
+- EngineContext gains supplierHandlingDays (B12) for the slower-source choice
+- Routes: GET /ebay/channels/:id/groups/:groupId, PUT .../groups/:groupId/settings; admin eBay panel on the product group page (features/ebay/group-panel.tsx)
+- Fixtures: test/fixtures/ebay/group-clothing.json, group-filament.json
+Decisions taken:
+- "Eligible member" for the first-listing rule means a variant that would be on the listing (in scope, not Never, priced within a rule, ready). A group is first listed as one listing when at least one member meets the rules and at least two are eligible; with one, that product is listed singly. This reading makes "one variant over threshold lists the group; the others at zero" and "a group with one eligible member is a single listing" agree.
+- A group with no attribute axes is never a variation listing; its members are listed singly.
+- While any member has a live single listing, the group stays as single listings (no silent conversion). Converting is left to a person (IDEAS).
+- A member moving in from another group counts towards the two-variant minimum while it waits to leave its old listing, so the group does not list its other member singly in the meantime.
+- Groups over the cap are split by colour; with no colour axis (sizes only) the same split runs on an empty colour, which keeps all variants together up to the cap. A single colour larger than the cap stays together in one part (eBay will refuse it; it then shows as Error).
+- Postage for a mixed group: the source with the longest dispatch time, then the higher cost, sets the policy and the stock location for every variation.
+- Variant images and the variation grid are ordered by colour, then size (sizes.ts ordering), so the item group is deterministic.
+Tests: 17 added in the API (11 pure: clothing and filament groups against fixtures, one over threshold lists the group, none over threshold, unmapped size, mispriced / Never / out of scope left out, singles not converted, slower dearer postage, 260 variants split in two and a new colour moves nothing, determinism, a moving member counts; 5 integration: the grid with prices and quantities, buying one variation, add / remove / move keep the listing id, singles not converted, all excluded ends) and 1 in the admin; gate: typecheck baseline (6); all eBay tests pass in the full run; failures elsewhere are baseline (spend cap) or the order-dependent pools / interest / preorder / pricing files, each re-checked alone on a fresh database and passing; web tests pass (172); 0 skipped
+Bug-fix pass: 2 found, 2 fixed with tests: (1) when a product moved between groups, the destination group listed its other member singly during the move and then refused to become a variation listing; (2) after the eligibility change, a group with no variation axes tried to become a variation listing and stalled as Not ready.
+Commit: 4680519
+
