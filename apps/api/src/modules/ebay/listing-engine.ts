@@ -31,6 +31,8 @@ export interface EngineContext {
   locationKeys: LocationKeys;
   /** Origin that relative image paths (uploads) are served from. */
   publicImageBase: string;
+  /** Each drop-ship supplier's dispatch time in days (decision B12). */
+  supplierHandlingDays: Map<string, number>;
   now: Date;
 }
 

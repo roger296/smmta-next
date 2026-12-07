@@ -29,6 +29,8 @@ import { assertTransition, type ListingState } from './lifecycle.js';
 import { loadEngineContext } from './listing-context.js';
 import { buildSingleContent, type ListingContent } from './listing-engine.js';
 import { loadProductFacts } from './listing-facts.js';
+import { decideGroup, type PartPlan } from './group-engine.js';
+import { loadGroupInputs } from './group-facts.js';
 import { runLogged } from './sync-log.js';
 import { getEbayTokens } from './token.service.js';
 
@@ -123,7 +125,6 @@ export async function publishListing(listingId: string): Promise<PublishOutcome>
   const [listing] = await db.select().from(ebayListings).where(eq(ebayListings.id, listingId));
   if (!listing || listing.deletedAt) return 'skipped';
   if (listing.status !== 'queued') return 'skipped';
-  if (listing.kind !== 'single') return 'skipped'; // groups: publishGroup (section 5)
   const ch = await loadEbayChannel(listing.channelId);
   let mode: GuardMode;
   try {
@@ -132,6 +133,7 @@ export async function publishListing(listingId: string): Promise<PublishOutcome>
     if (err instanceof EbayOutboundRefusedError) return 'refused';
     throw err;
   }
+  if (listing.kind === 'group') return publishGroup(listing, ch, mode);
   const ctx = callContext(ch);
   const ebay = getEbay(getEbayTokens()).listing;
   const item = listing.productId ? await itemFor(listing.id, listing.productId) : undefined;
@@ -268,4 +270,148 @@ export async function liveListingForProduct(channelId: string, productId: string
     .from(ebayListings)
     .where(and(eq(ebayListings.channelId, channelId), eq(ebayListings.productId, productId), eq(ebayListings.kind, 'single'), isNull(ebayListings.deletedAt)));
   return row;
+}
+
+// ---------------------------------------------------------------------------
+// Variation listings (section 5)
+// ---------------------------------------------------------------------------
+
+async function itemsOf(listingId: string) {
+  return getDb()
+    .select()
+    .from(ebayListingItems)
+    .where(and(eq(ebayListingItems.listingId, listingId), ne(ebayListingItems.state, 'removed')));
+}
+
+export async function publishGroup(listing: ListingRow, ch: EbayChannel, mode: GuardMode): Promise<PublishOutcome> {
+  const db = getDb();
+  const ctx = callContext(ch);
+  const ebay = getEbay(getEbayTokens()).listing;
+  const key = listing.inventoryItemGroupKey!;
+  const log = (operation: string, k: string, request: unknown) => ({ channelId: ch.channel.id, accountId: ctx.accountId, api: 'inventory' as const, entityType: 'ebay_listing', entityId: listing.id, operation, key: k, request });
+
+  try {
+    if (listing.desiredState === 'ended') {
+      if (listing.ebayListingId) {
+        const out = await runLogged(log('withdrawOfferByInventoryItemGroup', `withdrawgroup:${listing.id}:${listing.ebayListingId}:${listing.lastPublishedAt?.toISOString() ?? ''}`, { key }), () => ebay.withdrawOfferByInventoryItemGroup(ctx, key), {
+          mode,
+          reconcile: async () => ({ done: false }),
+        });
+        if (out.status === 'dry_run') {
+          await db.update(ebayListings).set({ lastError: 'Dry run: nothing was sent to eBay', updatedAt: new Date() }).where(eq(ebayListings.id, listing.id));
+          return 'dry_run';
+        }
+      }
+      await db
+        .update(ebayListings)
+        .set({ status: assertTransition('queued', 'ended'), endedAt: new Date(), outOfStockSince: null, lastError: null, errorCount: 0, updatedAt: new Date() })
+        .where(eq(ebayListings.id, listing.id));
+      await resolveAlert(`listing_error:${listing.id}`);
+      return 'ended';
+    }
+
+    const [input] = await loadGroupInputs(ch.channel.id, [listing.groupId!], new Date());
+    const engine = await loadEngineContext(ch);
+    const decision = input ? decideGroup(input, engine) : null;
+    const part = decision?.mode === 'group' ? decision.parts.find((p) => (p.kind === 'publish' || p.kind === 'unchanged') && p.plan.splitKey === listing.splitKey) : undefined;
+    if (!part || (part.kind !== 'publish' && part.kind !== 'unchanged')) {
+      const reasons = decision?.mode === 'group' ? (decision.parts.find((p) => p.kind === 'not_ready' && p.splitKey === listing.splitKey) as { reasons?: string[] } | undefined)?.reasons : undefined;
+      await db
+        .update(ebayListings)
+        .set({ status: assertTransition('queued', 'not_ready'), notReadyReasons: reasons ?? ['no variant is ready to list'], updatedAt: new Date() })
+        .where(eq(ebayListings.id, listing.id));
+      return 'not_ready';
+    }
+    const plan: PartPlan = part.plan;
+    const current = await itemsOf(listing.id);
+
+    // 1. Every variant's inventory item and offer.
+    const offers = new Map<string, string>();
+    let dryRun = false;
+    for (const v of plan.variants) {
+      const known = current.find((i) => i.productId === v.productId)?.offerId ?? null;
+      const out = await upsertItemAndOffer(ch, ctx, mode, { type: 'ebay_listing', id: listing.id }, v.content, known);
+      if (out.dryRun || !out.offerId) dryRun = true;
+      else offers.set(v.productId, out.offerId);
+    }
+    // 2. Variants leaving the listing go to quantity zero first.
+    const leaving = current.filter((i) => plan.removals.includes(i.productId));
+    for (const i of leaving) {
+      if (!i.offerId) continue;
+      await runLogged(log('bulkUpdatePriceQuantity', `remove-zero:${i.id}:${plan.hash}`, { sku: i.sku, quantity: 0 }), () => ebay.bulkUpdatePriceQuantity(ctx, [{ sku: i.sku, shipToLocationAvailability: { quantity: 0 }, offers: [{ offerId: i.offerId!, availableQuantity: 0 }] }]), {
+        mode,
+        reconcile: async () => ({ done: false }),
+      });
+    }
+    // 3. The group record (variants, shared and varying specifics, pictures by colour).
+    const g = await runLogged(log('createOrReplaceInventoryItemGroup', `group:${key}:${plan.hash}`, plan.group), () => ebay.createOrReplaceInventoryItemGroup(ctx, key, plan.group), { mode, reconcile: async () => ({ done: false }) });
+    if (g.status === 'dry_run' || dryRun) {
+      await runLogged(log('publishOfferByInventoryItemGroup', `publishgroup:dry:${key}:${plan.hash}`, { key }), async () => null, { mode });
+      await db.update(ebayListings).set({ lastError: 'Dry run: nothing was sent to eBay', updatedAt: new Date() }).where(eq(ebayListings.id, listing.id));
+      return 'dry_run';
+    }
+    // 4. Publish by group.
+    const firstSku = plan.variants[0]!.content.sku;
+    const published = await runLogged<{ listingId: string }>(
+      log('publishOfferByInventoryItemGroup', `publishgroup:${key}:${plan.hash}:${listing.endedAt?.toISOString() ?? ''}`, { key }),
+      () => ebay.publishOfferByInventoryItemGroup(ctx, key),
+      {
+        mode,
+        reconcile: async () => {
+          const o = await findOffer(ebay, ctx, firstSku);
+          return o?.status === 'PUBLISHED' && o.listing?.listingId && o.listing.listingStatus !== 'ENDED' ? { done: true, result: { listingId: o.listing.listingId } } : { done: false };
+        },
+      },
+    );
+    if (published.status !== 'succeeded') return 'dry_run';
+    // 5. The leaving variants' offers go, now that the group no longer names them.
+    for (const i of leaving) {
+      if (i.offerId) {
+        await runLogged(log('deleteOffer', `deleteoffer:${i.offerId}`, { offerId: i.offerId }), () => ebay.deleteOffer(ctx, i.offerId!), { mode, reconcile: async () => ({ done: false }) });
+      }
+    }
+
+    const ebayListingId = published.result.listingId;
+    const now = new Date();
+    const status: ListingState = plan.quantity > 0 ? 'active' : 'out_of_stock';
+    await db.transaction(async (tx) => {
+      await tx
+        .update(ebayListings)
+        .set({
+          status: assertTransition('queued', status),
+          ebayListingId,
+          publishedHash: plan.hash,
+          contentHash: plan.hash,
+          lastPublishedAt: now,
+          lastError: null,
+          errorCount: 0,
+          notReadyReasons: [],
+          outOfStockSince: status === 'out_of_stock' ? (listing.outOfStockSince ?? now) : null,
+          endedAt: null,
+          endReason: null,
+          ...bumpRevision(listing, now, ch.profile.timeZone),
+          updatedAt: now,
+        })
+        .where(eq(ebayListings.id, listing.id));
+      for (const i of leaving) await tx.update(ebayListingItems).set({ state: 'removed', lastPushedQty: 0, updatedAt: now }).where(eq(ebayListingItems.id, i.id));
+      for (const v of plan.variants) {
+        const existing = current.find((i) => i.productId === v.productId);
+        const values = { offerId: offers.get(v.productId)!, sku: v.content.sku, lastPushedQty: v.content.quantity, lastPushedPrice: v.content.price.toFixed(2), currency: ch.profile.currency, lastPushedAt: now, state: 'active', updatedAt: now };
+        if (existing) await tx.update(ebayListingItems).set(values).where(eq(ebayListingItems.id, existing.id));
+        else await tx.insert(ebayListingItems).values({ listingId: listing.id, channelId: ch.channel.id, productId: v.productId, ...values });
+        await tx
+          .update(products)
+          .set({ marketplaceIdentifiers: sql`coalesce(${products.marketplaceIdentifiers}, '{}'::jsonb) || ${JSON.stringify({ ebayItemId: ebayListingId })}::jsonb` })
+          .where(eq(products.id, v.productId));
+      }
+    });
+    await resolveAlert(`listing_error:${listing.id}`);
+    return 'published';
+  } catch (err) {
+    if (err instanceof EbayHttpError) {
+      await markError(listing, err, null, ch);
+      return 'error';
+    }
+    throw err;
+  }
 }

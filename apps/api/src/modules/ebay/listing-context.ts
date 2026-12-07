@@ -5,7 +5,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { getDb } from '../../config/database.js';
 import { getEnv } from '../../config/env.js';
-import { channelListingRules, channelListingScopes, ebayCategoryMap } from '../../db/schema/index.js';
+import { channelListingRules, channelListingScopes, ebayCategoryMap, suppliers } from '../../db/schema/index.js';
 import type { CategoryMapRow } from './categories.service.js';
 import { loadDeliveryRows } from './delivery-costs.service.js';
 import type { EbayChannel } from './ebay-channels.js';
@@ -52,6 +52,7 @@ export function publicImageBase(): string {
 export async function loadEngineContext(ch: EbayChannel, now: Date = new Date()): Promise<EngineContext> {
   const db = getDb();
   const maps = await db.select().from(ebayCategoryMap).where(and(eq(ebayCategoryMap.channelId, ch.channel.id), isNull(ebayCategoryMap.deletedAt)));
+  const sups = await db.select({ id: suppliers.id, sla: suppliers.dispatchSlaMaxDays }).from(suppliers);
   return {
     channel: ch,
     scope: await loadScopeEntries(ch.channel.id),
@@ -60,6 +61,7 @@ export async function loadEngineContext(ch: EbayChannel, now: Date = new Date())
     categoryMaps: new Map<string, CategoryMapRow>(maps.map((m) => [m.categoryId, m])),
     locationKeys: locationKeysOf(ch),
     publicImageBase: publicImageBase(),
+    supplierHandlingDays: new Map(sups.map((x) => [x.id, x.sla ?? 5])),
     now,
   };
 }

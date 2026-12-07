@@ -32,6 +32,8 @@ import { loadEngineContext } from './listing-context.js';
 import { decideSingle, type DecideOptions, type Decision, type EngineContext, type ExistingListing } from './listing-engine.js';
 import { CHUNK, loadProductFacts } from './listing-facts.js';
 import { loadScopeFacts } from './scope.service.js';
+import { decideGroup, groupItemKey, type PartDecision } from './group-engine.js';
+import { groupIdsOf, loadGroupInputs } from './group-facts.js';
 import { resolveScope } from './scope.js';
 
 export type ListingRow = typeof ebayListings.$inferSelect;
@@ -172,20 +174,95 @@ export async function queuePublish(listingIds: string[]): Promise<void> {
   }
 }
 
+/** Writes one part of a group's decision. Returns the listing id when publish work should be queued. */
+export async function applyGroupPart(ch: EbayChannel, groupId: string, d: PartDecision, now: Date): Promise<{ queue: string | null; counted: 'queued' | 'ended' | 'not_ready' | null }> {
+  const db = getDb();
+  const base = { lastEvaluatedAt: now, updatedAt: now };
+  const existingId = d.kind === 'publish' || d.kind === 'unchanged' ? d.plan.listingId : d.listingId;
+  const [existing] = existingId ? await db.select().from(ebayListings).where(eq(ebayListings.id, existingId)) : [];
+  const from = (existing?.status ?? 'not_eligible') as ListingState;
+  switch (d.kind) {
+    case 'none':
+      if (existing) await db.update(ebayListings).set(base).where(eq(ebayListings.id, existing.id));
+      return { queue: null, counted: null };
+    case 'end':
+      assertTransition(from, 'queued');
+      await db.update(ebayListings).set({ ...base, status: 'queued', desiredState: 'ended', endReason: d.reason }).where(eq(ebayListings.id, existing!.id));
+      return { queue: existing!.id, counted: 'ended' };
+    case 'not_ready':
+      if (d.keepLive && existing) {
+        await db.update(ebayListings).set({ ...base, notReadyReasons: d.reasons }).where(eq(ebayListings.id, existing.id));
+      } else if (existing) {
+        assertTransition(from, 'not_ready');
+        await db.update(ebayListings).set({ ...base, status: 'not_ready', desiredState: 'listed', notReadyReasons: d.reasons }).where(eq(ebayListings.id, existing.id));
+      } else {
+        await db
+          .insert(ebayListings)
+          .values({ companyId: getSingletonCompanyId(), channelId: ch.channel.id, kind: 'group', groupId, splitKey: d.splitKey, inventoryItemGroupKey: groupItemKey(groupId, d.splitKey), status: 'not_ready', notReadyReasons: d.reasons, lastEvaluatedAt: now })
+          .onConflictDoNothing();
+      }
+      return { queue: null, counted: 'not_ready' };
+    case 'publish': {
+      const values = { ...base, status: 'queued', desiredState: 'listed', contentHash: d.plan.hash, deliveryCostId: d.plan.deliveryCostId, ebayCategoryId: d.plan.ebayCategoryId, inventoryItemGroupKey: d.plan.inventoryItemGroupKey, notReadyReasons: [], endReason: null };
+      if (existing) {
+        assertTransition(from, 'queued');
+        await db.update(ebayListings).set(values).where(eq(ebayListings.id, existing.id));
+        return { queue: existing.id, counted: 'queued' };
+      }
+      const [row] = await db
+        .insert(ebayListings)
+        .values({ companyId: getSingletonCompanyId(), channelId: ch.channel.id, kind: 'group', groupId, splitKey: d.plan.splitKey, ...values })
+        .onConflictDoNothing()
+        .returning({ id: ebayListings.id });
+      return { queue: row?.id ?? null, counted: 'queued' };
+    }
+    case 'unchanged':
+      assertTransition(from, d.status);
+      await db.update(ebayListings).set({ ...base, status: d.status, outOfStockSince: d.outOfStockSince, notReadyReasons: [] }).where(eq(ebayListings.id, existing!.id));
+      return { queue: null, counted: null };
+  }
+}
+
 /** Evaluate some products of one channel now (List now, tests) with the shared engine. */
 export async function evaluateProducts(ch: EbayChannel, productIds: string[], ctx: EngineContext, opts: DecideOptions = {}): Promise<{ queued: string[]; counts: Record<string, number> }> {
   const counts: Record<string, number> = { queued: 0, ended: 0, not_ready: 0 };
   const queued: string[] = [];
-  for (let i = 0; i < productIds.length; i += CHUNK) {
-    const ids = productIds.slice(i, i + CHUNK);
-    const facts = await loadProductFacts(ch.channel.id, ids, ctx.now);
-    const existing = await existingSingles(ch.channel.id, ids);
-    for (const id of ids) {
-      const row = existing.get(id);
-      const d = decideSingle(facts.get(id), toExisting(row), ctx, opts);
-      const res = await applyDecision(ch, id, row, d, ctx.now);
-      if (res.queue) queued.push(res.queue);
-      if (res.counted) counts[res.counted] = (counts[res.counted] ?? 0) + 1;
+  const tally = (res: { queue: string | null; counted: 'queued' | 'ended' | 'not_ready' | null }) => {
+    if (res.queue) queued.push(res.queue);
+    if (res.counted) counts[res.counted] = (counts[res.counted] ?? 0) + 1;
+  };
+  const singles = async (ids: string[]) => {
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      const chunk = ids.slice(i, i + CHUNK);
+      const facts = await loadProductFacts(ch.channel.id, chunk, ctx.now);
+      const existing = await existingSingles(ch.channel.id, chunk);
+      for (const id of chunk) {
+        const row = existing.get(id);
+        tally(await applyDecision(ch, id, row, decideSingle(facts.get(id), toExisting(row), ctx, opts), ctx.now));
+      }
+    }
+  };
+
+  const groupOf = await groupIdsOf(productIds);
+  await singles(productIds.filter((id) => !groupOf.has(id)));
+  const groupIds = [...new Set(groupOf.values())];
+  for (let i = 0; i < groupIds.length; i += 200) {
+    for (const input of await loadGroupInputs(ch.channel.id, groupIds.slice(i, i + 200), ctx.now)) {
+      const d = decideGroup(input, ctx, opts);
+      const memberIds = input.members.map((m) => m.productId);
+      if (d.mode === 'singles') {
+        await singles(memberIds);
+        continue;
+      }
+      for (const part of d.parts) tally(await applyGroupPart(ch, input.group.id, part, ctx.now));
+      // Members still listed singly carry on as singles; other members' stale single rows retire.
+      await singles([...input.liveSingles]);
+      const stale = await existingSingles(ch.channel.id, memberIds.filter((id) => !input.liveSingles.has(id)));
+      for (const [, row] of stale) {
+        if (row.status !== 'ended' && row.status !== 'not_eligible' && !row.ebayListingId) {
+          await getDb().update(ebayListings).set({ status: 'not_eligible', notReadyReasons: [], endReason: 'listed as part of its group', updatedAt: ctx.now }).where(eq(ebayListings.id, row.id));
+        }
+      }
     }
   }
   return { queued, counts };
@@ -206,12 +283,17 @@ export async function evaluateChannel(ch: EbayChannel, opts: { full?: boolean; n
     candidates = opts.productIds;
     full = false;
   } else {
-    const listed = (
-      await db
-        .select({ id: ebayListings.productId, status: ebayListings.status })
-        .from(ebayListings)
-        .where(and(eq(ebayListings.channelId, ch.channel.id), eq(ebayListings.kind, 'single'), isNull(ebayListings.deletedAt)))
-    ).filter((r) => !!r.id);
+    const singleRows = await db
+      .select({ id: ebayListings.productId, status: ebayListings.status })
+      .from(ebayListings)
+      .where(and(eq(ebayListings.channelId, ch.channel.id), eq(ebayListings.kind, 'single'), isNull(ebayListings.deletedAt)));
+    // A group listing is watched through its members (any member stands for the group).
+    const groupRows = await db
+      .select({ id: products.id, status: ebayListings.status })
+      .from(ebayListings)
+      .innerJoin(products, eq(products.groupId, ebayListings.groupId))
+      .where(and(eq(ebayListings.channelId, ch.channel.id), eq(ebayListings.kind, 'group'), isNull(ebayListings.deletedAt), isNull(products.deletedAt)));
+    const listed = [...singleRows, ...groupRows].filter((r) => !!r.id);
     if (full) {
       // Scope first (cheap facts), then full facts only for what is in scope or listed.
       const hasInclude = ctx.scope.some((e) => e.action === 'include');
