@@ -18,7 +18,7 @@ import { runOrderPollWatch, sendPendingAlerts } from '../alert-mail.js';
 import '../order-notifications.js';
 
 /** Order topics stored (held) while order import was off; the poll replays them once it is on. */
-const WAITS_FOR_IMPORT = ['ORDER_CONFIRMATION', 'ORDER_CANCELLATION_ACTIVITY', 'ORDER_RETURN_ACTIVITY', 'ORDER_INQUIRY_ACTIVITY'];
+export const WAITS_FOR_IMPORT = ['ORDER_CONFIRMATION', 'ORDER_CANCELLATION_ACTIVITY', 'ORDER_RETURN_ACTIVITY', 'ORDER_INQUIRY_ACTIVITY'];
 
 export function installEbayHandlers(logger: Logger): void {
   const log = logger.child({ module: 'ebay' });

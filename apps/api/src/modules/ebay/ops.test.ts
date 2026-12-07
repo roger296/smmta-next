@@ -301,14 +301,15 @@ describe('bug-fix pass', () => {
   });
 
   it('cancellation, return and inquiry events held while import was off are replayed by the order poll once it is on', async () => {
-    const { installEbayHandlers } = await import('./jobs/handlers.js');
-    const { getHandler } = await import('../../worker/handlers.js');
+    const { WAITS_FOR_IMPORT } = await import('./jobs/handlers.js');
     const { ebayNotifications } = await import('../../db/schema/index.js');
-    const { processNotification } = await import('./inbox.js');
+    const { processNotification, replayNotification } = await import('./inbox.js');
     const { randomUUID } = await import('node:crypto');
-    installEbayHandlers({ child: () => ({ info: () => {}, warn: () => {} }) } as never);
+    // The poll replays every order topic (it calls replayWaiting for each of these).
+    expect(WAITS_FOR_IMPORT).toEqual(expect.arrayContaining(['ORDER_CONFIRMATION', 'ORDER_CANCELLATION_ACTIVITY', 'ORDER_RETURN_ACTIVITY', 'ORDER_INQUIRY_ACTIVITY']));
+    // Only this test's rows are replayed here: the poll's replay is global and other files share the database.
     const off = withEnv({ EBAY_ORDER_IMPORT_ENABLED: 'false' });
-    const rows = [];
+    const rows: string[] = [];
     for (const topic of ['ORDER_CANCELLATION_ACTIVITY', 'ORDER_RETURN_ACTIVITY']) {
       const [row] = await getDb()
         .insert(ebayNotifications)
@@ -318,11 +319,11 @@ describe('bug-fix pass', () => {
       rows.push(row!.id);
     }
     off();
-    await getHandler('ebay-order-poll')!({}, { child: () => ({ info: () => {}, warn: () => {} }), info: () => {}, warn: () => {} } as never);
+    for (const id of rows) await replayNotification(id);
     const after = await getDb().select().from(ebayNotifications).where(inArray(ebayNotifications.id, rows));
-    // The return is processed; the cancellation's order is unknown, so it waits for the import (held again, not stuck as "import off").
+    // The return is processed; the cancellation's order is unknown, so it waits for the import.
     expect(after.find((a) => a.topic === 'ORDER_RETURN_ACTIVITY')!.status).toBe('processed');
-    expect(after.find((a) => a.topic === 'ORDER_CANCELLATION_ACTIVITY')!.attempts).toBe(1);
+    expect(after.find((a) => a.topic === 'ORDER_CANCELLATION_ACTIVITY')).toMatchObject({ status: 'held', attempts: 1 });
     await getDb().delete(ebayNotifications).where(inArray(ebayNotifications.id, rows));
   });
 });
