@@ -417,3 +417,19 @@ describe('bug-fix pass', () => {
     expect(Date.parse(sent)).toBeLessThanOrEqual(Date.parse(`${String(shipped)}T07:30:00.000Z`));
   });
 });
+
+describe('bug bash', () => {
+  it('a parcel that was only rate-limited is sent by the sweep once the window has passed', async () => {
+    const p = await r.product({ stock: 5 });
+    await onEbay(p, `WH-${r.run}`);
+    const { orderId, ebay } = await imported([{ sku: `WH-${r.run}`, qty: 1 }]);
+    await shipWarehouse(orderId);
+    r.fake.inject('createShippingFulfillment', { kind: 'rate-limit', resetInMs: 60_000 });
+    await expect(pushFulfilment(orderId)).rejects.toThrow();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(Date.now() + 61_000));
+    expect(await sweepPendingFulfilments({ channelId: r.channelId })).toMatchObject({ pushed: 1 });
+    vi.useRealTimers();
+    expect(r.fake.fulfillments.get(ebay.orderId)).toHaveLength(1);
+  });
+});

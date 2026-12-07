@@ -266,7 +266,7 @@ export async function fulfilmentStatus(orderId: string) {
   const found = await parcelsFor(orderId);
   if (!found) return null;
   const rows = await getDb()
-    .select({ key: ebaySyncLog.idempotencyKey, status: ebaySyncLog.status, completedAt: ebaySyncLog.completedAt, error: ebaySyncLog.error, updatedAt: ebaySyncLog.updatedAt })
+    .select({ key: ebaySyncLog.idempotencyKey, status: ebaySyncLog.status, httpStatus: ebaySyncLog.httpStatus, completedAt: ebaySyncLog.completedAt, error: ebaySyncLog.error, updatedAt: ebaySyncLog.updatedAt })
     .from(ebaySyncLog)
     .where(and(eq(ebaySyncLog.entityType, 'order'), eq(ebaySyncLog.entityId, orderId), eq(ebaySyncLog.operation, 'createShippingFulfillment')));
   const byKey = new Map(rows.map((r) => [r.key, r]));
@@ -279,7 +279,7 @@ export async function fulfilmentStatus(orderId: string) {
       courierName: p.courierName,
       trackingNumber: p.trackingNumber,
       lineCount: p.lineItems.length,
-      status: row?.status ?? (p.shipped ? (cleanTrackingNumber(p.trackingNumber) ? 'not_sent' : 'no_tracking') : 'not_shipped'),
+      status: row ? parcelLogStatus(row) : (p.shipped ? (cleanTrackingNumber(p.trackingNumber) ? 'not_sent' : 'no_tracking') : 'not_shipped'),
       sentAt: row?.status === 'succeeded' ? row.completedAt : null,
       error: row?.status === 'succeeded' ? null : (row?.error ?? null),
     };
@@ -287,8 +287,18 @@ export async function fulfilmentStatus(orderId: string) {
 }
 
 async function syncStatus(key: string): Promise<string | null> {
-  const [row] = await getDb().select({ status: ebaySyncLog.status }).from(ebaySyncLog).where(eq(ebaySyncLog.idempotencyKey, key));
-  return row?.status ?? null;
+  const [row] = await getDb().select({ status: ebaySyncLog.status, httpStatus: ebaySyncLog.httpStatus }).from(ebaySyncLog).where(eq(ebaySyncLog.idempotencyKey, key));
+  return row ? parcelLogStatus(row) : null;
+}
+
+/**
+ * A parcel's log row as the screens and the sweep see it: 'failed' only when
+ * eBay refused it (a 4xx other than 429), which waits for a person; a failure
+ * eBay did not decide (rate limit, connection) is 'retry', which the sweep sends.
+ */
+export function parcelLogStatus(row: { status: string; httpStatus: number | null }): string {
+  if (row.status !== 'failed') return row.status;
+  return row.httpStatus !== null && row.httpStatus >= 400 && row.httpStatus < 500 && row.httpStatus !== 429 ? 'failed' : 'retry';
 }
 
 /**
@@ -312,7 +322,7 @@ export async function sweepPendingFulfilments(opts: { now?: Date; channelId?: st
     }
     if (!allowed.get(l.channelId)) continue;
     const status = await fulfilmentStatus(l.orderId);
-    if (!status?.some((p) => p.shipped && (p.status === 'not_sent' || p.status === 'ambiguous' || p.status === 'in_progress'))) continue;
+    if (!status?.some((p) => p.shipped && (p.status === 'not_sent' || p.status === 'retry' || p.status === 'ambiguous' || p.status === 'in_progress'))) continue;
     try {
       await pushFulfilment(l.orderId, { skipFailed: true });
       pushed++;
