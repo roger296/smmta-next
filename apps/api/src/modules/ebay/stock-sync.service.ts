@@ -453,7 +453,22 @@ export async function driftCheck(channelId: string): Promise<DriftReport> {
     }
     if (qty !== null || price !== null) corrections.push({ item: { ...item, lastPushedQty: q }, qty, price });
   }
-  const sent = corrections.length ? await sendUpdates(ch, ctx, corrections, 'drift correction') : { calls: 0, sent: 0 };
+  // Reading eBay back can take a while: correct under the channel lock, with
+  // our figures read again now, so a sale in the meantime is not undone.
+  const sent = corrections.length
+    ? await withChannelLock(channelId, async () => {
+        const fresh = await targetsFor(ch, corrections.map((c) => c.item));
+        const now: PlannedUpdate[] = [];
+        for (const c of corrections) {
+          const t = fresh.get(c.item.productId);
+          if (!t) continue;
+          const qty = t.qty !== c.item.lastPushedQty ? t.qty : null;
+          const price = c.price !== null && t.price !== null ? t.price : null;
+          if (qty !== null || price !== null) now.push({ item: c.item, qty, price });
+        }
+        return now.length ? sendUpdates(ch, ctx, now, 'drift correction') : { calls: 0, sent: 0 };
+      })
+    : { calls: 0, sent: 0 };
   const report: DriftReport = { at, checked: items.length, differences: differences.slice(0, 200), corrected: sent.sent };
   await patchChannelConfig(channelId, { driftReport: report });
   if (differences.length) {

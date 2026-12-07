@@ -296,3 +296,28 @@ describe('bug bash: stock marks', () => {
     expect(r.fake.quantityOf(item!.sku)).toBe(2);
   });
 });
+
+describe('bug bash: nightly check', () => {
+  it('a sale while the nightly check reads eBay is not undone by its correction', async () => {
+    const { driftCheck } = await import('./stock-sync.service.js');
+    const { vi } = await import('vitest');
+    const p = await r.product({ stock: 6, attributes: { size: 'L' } });
+    await r.include('product', p);
+    await evaluateChannel(await loadEbayChannel(r.channelId), { productIds: [p] });
+    const [l] = await getDb().select().from(ebayListings).where(and(eq(ebayListings.channelId, r.channelId), eq(ebayListings.productId, p)));
+    await publishListing(l!.id);
+    const [item] = await getDb().select().from(ebayListingItems).where(eq(ebayListingItems.listingId, l!.id));
+    r.fake.inventoryItems.get(item!.sku)!.availability = { shipToLocationAvailability: { quantity: 9 } }; // a difference to correct
+    const original = r.fake.listing.getOffers.bind(r.fake.listing);
+    const spy = vi.spyOn(r.fake.listing, 'getOffers').mockImplementation(async (ctx, sku) => {
+      await r.setStock(p, 0); // the last units sell while the check is reading eBay
+      return original(ctx, sku);
+    });
+    try {
+      await driftCheck(r.channelId);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(r.fake.quantityOf(item!.sku)).toBe(0);
+  });
+});
