@@ -58,3 +58,25 @@ Tests: 18 added in the API (challenge vector computed independently, signature a
 Bug-fix pass: 2 found, 2 fixed with tests: (1) the account-deletion update passed the ids as a parameter list, not a Postgres array, so it failed; (2) the destination's idempotency key was not scoped to the account, so after a reconnect or a destination deleted on eBay, set-up reused a stale destination id instead of creating one.
 Commit: 0229541
 
+## Section 3 - Category mapping and delivery costs - DONE 2026-12-07T09:08:54Z
+Built:
+- Migration 0061_ebay_mapping: channel_delivery_costs (partial unique indexes: one row per supplier, one band per weight limit), ebay_category_map
+- apps/api/src/db/schema/marketplace-listing.ts (channel-keyed listing tables; section 4 adds scope and rules here)
+- modules/ebay/delivery-costs.service.ts (list with prefilled supplier rows, saveBand / replaceBands / saveSupplierCost / remove, validateBands, resolveFromRows / resolveDeliveryCost, policyFor, pushPolicy)
+- modules/ebay/setup.service.ts (sellerPolicies, ensureLocations with derived keys stored in channels.config.locationKeys)
+- modules/ebay/categories.service.ts (list, suggestions, setMapping, removeMapping, aspects with a 7-day cache, setSizeMap, sizeReport, mapSize)
+- modules/ebay/mapping.routes.ts (delivery costs, policies, shipping services, locations, categories, aspects, sizes)
+- Admin: Delivery costs screen (features/ebay/delivery-costs.tsx), Categories and specifics screen (categories-panel.tsx), payment / returns policy pickers and "Create stock locations on eBay" on Connection (policy-pickers.tsx), channel picker for more than one site
+Decisions taken:
+- Postage policies and locations are "setup" calls: they follow EBAY_LISTING_MODE (refused while it is unset, recorded only in dry-run) and stop on Pause. Saving a cost always saves it here; the push result (or the reason it was not sent) is returned alongside.
+- A weight band's cost must be more than zero (the runbook's "amounts are positive"); "each additional item" may be zero or blank. Free postage would need a decision (IDEAS).
+- Policy names: "SMMTA up to <w> kg GB #<row id>" and "SMMTA <supplier> per order GB #<row id>", within eBay's 64 characters.
+- Drop-ship policies charge nothing for additional units (same parcel); warehouse policies use the band's "each additional item".
+- Inventory location keys: wh-<name>-<8 id chars> and sup-<slug>-<8 id chars> (36 characters at most). A warehouse or supplier with no postcode or town is skipped with the reason shown, not guessed. Supplier addresses prefer a WAREHOUSE-type address.
+- products.weight is read as kilograms (the Google feed treats it so).
+- Changing a category's eBay category forgets its cached specifics, size aspect and size map, because they belong to the old category.
+- A size counts as mapped when the size map names it, or eBay's allowed values contain it exactly, ignoring case. That is a match, not a guess; anything else is reported unmapped.
+Tests: 19 added in the API (band edges and reasons, validation, supplier prefill and independence both ways, one create then no call then one update, ambiguous create reconciled, dry-run and refused, route saves and pushes, seller policies, locations idempotent and skipped, category map/change/remove with suggestions, aspect cache and refresh after the TTL, sizes by map / by eBay list / case / unmapped, distinct policy names) and 6 in the admin; gate equals baseline; web tests pass (166); 0 skipped
+Bug-fix pass: 1 found, 1 fixed with its test: policy names were cut at 64 characters, so two suppliers with long names sharing their first 64 characters got the same name; eBay refuses the second, and the timeout reconcile (which finds a policy by name) could have given one supplier's listings the other's postage policy. Names now end with the row's short id.
+Commit: 96db192
+
