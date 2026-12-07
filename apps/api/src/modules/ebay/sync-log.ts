@@ -121,7 +121,9 @@ export async function runLogged<T>(call: LoggedCall, fn: () => Promise<T>, opts:
       .onConflictDoUpdate({
         target: ebaySyncLog.idempotencyKey,
         set: { status: 'dry_run', requestExcerpt: base.requestExcerpt, completedAt: new Date(), updatedAt: new Date() },
-        where: sql`${ebaySyncLog.status} <> 'succeeded'`,
+        // An unknown outcome or a live call in progress must survive a spell in
+        // dry-run: going live again has to read eBay back first.
+        where: sql`${ebaySyncLog.status} NOT IN ('succeeded', 'ambiguous', 'in_progress')`,
       });
     return { status: 'dry_run' };
   }
