@@ -4,7 +4,7 @@
  * properties (no identity params; prices only via the engine; spend cap).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { closeDatabase, getDb } from '../../config/database.js';
 import { getSingletonCompanyId } from '../../shared/auth/company.js';
 import {
@@ -18,8 +18,10 @@ import {
   basketLines,
   llmLog,
   escalations,
+  chatClassifications,
 } from '../../db/schema/index.js';
 import { AgentService } from './agent.service.js';
+import type { ClassifierService } from './classifier.service.js';
 import { TOOL_SCHEMAS } from './tools.js';
 import { OpenRouterService } from '../../integrations/openrouter/openrouter.service.js';
 import { FakeLlm } from '../../integrations/openrouter/openrouter.fake.js';
@@ -29,8 +31,17 @@ const IN_STOCK_SKU = 'AGT-PETG-BLK';
 const OOS_SKU = 'AGT-PLA-OOS';
 let warehouseId: string;
 
+/**
+ * The classifier (stage 1) is stubbed to the pre-sales path these tests
+ * exercise: given the same OpenRouterService it would take the first scripted
+ * reply meant for the agent's tool loop.
+ */
+const preSales = {
+  classify: async () => ({ category: 'pre_sales', confidence: 'high', clarifyPrompt: null, refusalReason: null, latencyMs: 0, costMicroUsd: 0, degraded: false, degradedReason: null }),
+} as unknown as ClassifierService;
+
 function makeAgent(fake: FakeLlm): AgentService {
-  return new AgentService(new OpenRouterService(fake));
+  return new AgentService(new OpenRouterService(fake), undefined, preSales);
 }
 
 beforeAll(async () => {
@@ -67,6 +78,8 @@ afterEach(async () => {
   const db = getDb();
   await db.delete(chatMessages).where(eq(chatMessages.companyId, COMPANY));
   await db.delete(escalations).where(eq(escalations.companyId, COMPANY));
+  // Classifications point at their session: they go first.
+  await db.delete(chatClassifications).where(inArray(chatClassifications.sessionId, db.select({ id: chatSessions.id }).from(chatSessions).where(eq(chatSessions.companyId, COMPANY))));
   await db.delete(chatSessions).where(eq(chatSessions.companyId, COMPANY));
   await db.delete(basketLines).where(eq(basketLines.companyId, COMPANY));
   await db.delete(baskets).where(eq(baskets.companyId, COMPANY));
