@@ -8,13 +8,14 @@ import {
   products,
   warehouses,
 } from '../../db/schema/index.js';
-import { OrderService } from '../../modules/orders/order.service.js';
+import { OrderService, type CreateOrderOptions } from '../../modules/orders/order.service.js';
 import { CustomerService } from '../../modules/customers/customer.service.js';
 import type {
   MarketplaceAddress,
   MarketplaceOrder,
   MarketplaceOrderLine,
   MarketplaceImportResult,
+  ResolvedMarketplaceOrder,
 } from './marketplace.types.js';
 
 /** The order cannot be imported as sent; the message says why. */
@@ -122,6 +123,89 @@ export class MarketplaceService {
     }
 
     return result;
+  }
+
+  /**
+   * Imports one order whose lines already name their product (the eBay import
+   * resolves them through its own SKU map, never by stock code). Customer: by
+   * marketplace username first, then by email, else a new one, remembering the
+   * username. The caller's options pass straight to OrderService.create, so its
+   * writes (the order link, events, holds) stand or fall with the order.
+   */
+  async importResolvedOrder(companyId: string, order: ResolvedMarketplaceOrder, opts: CreateOrderOptions = {}): Promise<{ orderId: string; orderNumber: string; customerId: string }> {
+    const customerId = await this.resolveMarketplaceCustomer(companyId, order);
+    const deliveryAddressId = await this.createAddress(customerDeliveryAddresses, customerId, order.deliveryAddress);
+    if (!deliveryAddressId) throw new MarketplaceOrderError('The order has no delivery address');
+    const created = await this.orderService.create(
+      companyId,
+      {
+        customerId,
+        deliveryAddressId,
+        warehouseId: order.warehouseId,
+        currencyCode: order.currencyCode,
+        deliveryCharge: order.deliveryCharge,
+        orderDate: order.orderDate,
+        taxInclusive: order.taxInclusive,
+        vatTreatment: order.vatTreatment,
+        sourceChannel: order.sourceChannel,
+        paymentMethod: order.paymentMethod,
+        customerOrderNumber: order.customerOrderNumber,
+        integrationMetadata: order.rawData,
+        lines: order.lines.map((l) => ({ productId: l.productId, quantity: l.quantity, pricePerUnit: l.pricePerUnit, taxRate: l.taxRate })),
+      },
+      {
+        ...opts,
+        extra: { thirdPartyOrderId: order.thirdPartyOrderId, courierName: order.courierName ?? null, ...(opts.extra ?? {}) },
+        lineExtras: order.lines.map((l) => ({ fulfilmentSource: l.fulfilmentSource, supplierId: l.supplierId ?? null, thirdPartyProductId: l.thirdPartyProductId ?? null })),
+      },
+    );
+    if (!created) throw new Error('Order was not created');
+    return { orderId: created.id, orderNumber: created.orderNumber, customerId };
+  }
+
+  /** By marketplace username, then email; else a new customer. The username is remembered either way. */
+  private async resolveMarketplaceCustomer(companyId: string, order: ResolvedMarketplaceOrder): Promise<string> {
+    const username = order.customer.marketplaceUsername;
+    const marketplace = order.customer.marketplace;
+    if (username) {
+      const [byName] = await this.db
+        .select({ id: customers.id })
+        .from(customers)
+        .where(
+          and(
+            eq(customers.companyId, companyId),
+            isNull(customers.deletedAt),
+            sql`${customers.marketplaceUsernames} @> ${JSON.stringify([{ marketplace, username }])}::jsonb`,
+          ),
+        )
+        .limit(1);
+      if (byName) return byName.id;
+    }
+    if (order.customer.email) {
+      const existing = await this.customerService.getByEmail(order.customer.email, companyId);
+      if (existing) {
+        if (username) await this.rememberUsername(existing.id, marketplace, username);
+        return existing.id;
+      }
+    }
+    const customer = await this.customerService.create(companyId, {
+      name: order.customer.name || 'Unknown Customer',
+      email: order.customer.email,
+      vatTreatment: 'STANDARD_VAT_20',
+    });
+    if (username) await this.rememberUsername(customer.id, marketplace, username);
+    return customer.id;
+  }
+
+  private async rememberUsername(customerId: string, marketplace: string, username: string): Promise<void> {
+    await this.db
+      .update(customers)
+      .set({
+        marketplaceUsernames: sql`case when ${customers.marketplaceUsernames} @> ${JSON.stringify([{ marketplace, username }])}::jsonb
+          then ${customers.marketplaceUsernames}
+          else ${customers.marketplaceUsernames} || ${JSON.stringify([{ marketplace, username }])}::jsonb end`,
+      })
+      .where(eq(customers.id, customerId));
   }
 
   /** The order a sender's reference was imported as, if any. */

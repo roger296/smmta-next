@@ -13,6 +13,20 @@ export interface DigestPayload {
   upcomingRenewals: number;
   marketingSegments: Record<string, number>;
   jobFailures: number;
+  /** Absent from servers older than the eBay integration. */
+  ebay?: EbayDigestBlock;
+}
+
+export interface EbayDigestBlock {
+  connected: boolean;
+  ordersImported: number;
+  listingsAdded: number;
+  listingsEnded: number;
+  callErrors: number;
+  orderErrors: number;
+  drift: Array<{ channel: string; differences: number; corrected: number; at: string }>;
+  waiting: Array<{ title: string; count: number }>;
+  heldCancellations: number;
 }
 
 export function useDigest() {

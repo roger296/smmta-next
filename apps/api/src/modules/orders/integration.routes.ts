@@ -3,7 +3,6 @@ import type { FastifyInstance } from 'fastify';
 import { requireAuth, getAuthUser } from '../../shared/middleware/auth.js';
 import { MarketplaceService } from '../../integrations/marketplace/marketplace.service.js';
 import { ShopifyConnector } from '../../integrations/marketplace/shopify.connector.js';
-import { EbayConnector } from '../../integrations/marketplace/ebay.connector.js';
 import { EtsyConnector } from '../../integrations/marketplace/etsy.connector.js';
 import { CSVImportService } from './csv-import.service.js';
 import { BulkOperationsService } from './bulk-operations.service.js';
@@ -22,7 +21,8 @@ export async function integrationRoutes(app: FastifyInstance) {
   // ═══════════════════════════════════════════════════════════════
 
   const importConfigSchema = z.object({
-    channel: z.enum(['SHOPIFY', 'EBAY', 'ETSY']),
+    // eBay orders arrive through Integrations → eBay (modules/ebay), not here.
+    channel: z.enum(['SHOPIFY', 'ETSY']),
     shopDomain: z.string().optional(),
     accessToken: z.string(),
     sellerId: z.string().optional(),
@@ -40,14 +40,6 @@ export async function integrationRoutes(app: FastifyInstance) {
         const connector = new ShopifyConnector({
           channelName: 'SHOPIFY',
           shopDomain: config.shopDomain,
-          accessToken: config.accessToken,
-        });
-        orders = await connector.fetchOrders(config.sinceId);
-        break;
-      }
-      case 'EBAY': {
-        const connector = new EbayConnector({
-          channelName: 'EBAY',
           accessToken: config.accessToken,
         });
         orders = await connector.fetchOrders(config.sinceId);

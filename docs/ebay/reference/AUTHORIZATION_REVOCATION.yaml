@@ -1,0 +1,98 @@
+asyncapi: 2.0.0
+info:
+  title: eBay Notifications
+  version: 1.0.1
+  description: This contract defines eBay notification for AUTHORIZATION_REVOCATION
+channels:
+  AUTHORIZATION_REVOCATION:
+    subscribe:
+      message:
+        $ref: '#/components/messages/message'
+      bindings:
+        http:
+          type: request
+          method: POST
+          headers:
+            type: object
+            properties:
+              Content-Type:
+                type: string
+                enum: ['application/json']
+components:
+  messages:
+    message:
+      headers:
+        type: object
+        properties:
+          X-EBAY-SIGNATURE:
+            description: ECC message signature
+            type: string
+      payload:
+        type: object
+        properties:
+          metadata:
+            $ref: '#/components/schemas/MetaData'
+          notification:
+            $ref: '#/components/schemas/Notification'
+
+  schemas:
+    MetaData:
+      type: object
+      description: 'This type specifies the metadata included with the notification.'
+      properties:
+        topic:
+          type: string
+          description: 'This is the unique identifier of the Notification topic.'
+        schemaVersion:
+          type: string
+          description: 'This specifies the version number of the topic schema.'
+        deprecated:
+          type: boolean
+          description: 'This boolean field indicates whether or not the topic is active or deprecated.'
+          default: false
+
+    Notification:
+      type: object
+      description: 'This type includes information about the notification.'
+      properties:
+        notificationId:
+          type: string
+          description: 'This is the unique identifier of the specific notification.'
+        eventDate:
+          type: string
+          description: 'This is the timestamp that indicates the date and time (in UTC format) when the event that triggered the notification was sent to the recipient.'
+        publishDate:
+          type: string
+          description: 'This is the timestamp that indicates the date and time (in UTC format) when the notification was sent to the recipient.'
+        publishAttemptCount:
+          type: integer
+          description: 'This integer value indicates whether this is the first, second, or third attempt to send the notification to the recipient. When a notification is sent successfully the first time, the integer value returned will be 1.'
+        data:
+         description: 'This container consists of specific information related to the authorization revocation data.'
+         $ref: '#/components/schemas/AuthorizationRevocationData'
+
+
+    AuthorizationRevocationData:
+      type: object
+      description: 'This type defines the Authorization Revocation payload.'
+      properties:
+        username:
+          type: string
+          description: 'This string contains the username for the user.<br><br><span class="tablenote"><strong>Note:</strong> Effective September 26, 2025, select developers will no longer receive username data for U.S. users through this field. Instead, an immutable user ID will be returned in its place. For more information, please refer to <a href="/api-docs/static/data-handling-update.html" target="_blank">Data Handling Compliance</a>. </span>'
+        userId:
+          type: string
+          description: 'The immutable public userId for the user.'
+        eiasToken:
+          type: string
+          description: 'The legacy eiasToken specific to the user.'
+        revokeReason:
+          type: string
+          description: 'Below is the list of enums that may be returned in this field as reasons an authorization revocation has occurred. | - **REVOKED_BY_APP**: This value indicates that your application itself revoked the user’s authorization (for example, via a token-revocation call). - **REVOKED_BY_USER**: This value indicates that the user manually revoked your app’s access from their eBay account settings. - **REVOKED_BY_EBAY**: This value indicates that eBay revoked the authorization, typically due to security, policy, or compliance concerns. - **PASSWORD_CHANGE**: This value indicates that the user changed their eBay password or login name, which caused their existing tokens to be automatically revoked.'
+          enum:
+            - REVOKED_BY_APP
+            - REVOKED_BY_USER
+            - REVOKED_BY_EBAY
+            - PASSWORD_CHANGE
+        revocationDate:
+          type: string
+          description: 'This timestamp that indicates the date and time (in UTC format) when the authorization was revoked.'

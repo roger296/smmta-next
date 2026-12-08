@@ -141,6 +141,9 @@ subscriptions, pre-orders, settings and the rest.
 | `admin_analytics_overview` | `from?, to?, days?, channel?` | Visitors, sources, campaigns and sales for a period (read) |
 | `admin_analytics_products` | `from?, to?, days?, channel?, limit?` | Products by views, baskets, orders and sales (read) |
 | `admin_analytics_campaign` | `id` | What an email campaign led to in the shops, by product (read) |
+| `admin_ebay_status` | (none) | eBay connection, switches, listings by status, open alerts, orders not imported (read) |
+| `admin_ebay_listings` | `status?, q?, page?, pageSize?, channelId?` | eBay listings with our quantity beside eBay's, price, last sync and problem (read) |
+| `admin_ebay_order_errors` | `includeResolved?` | eBay orders that could not be imported, with the reason (read) |
 | `admin_list_endpoints` | `search?` | Every route the connector may call (read) |
 | `admin_get` | `path, query?` | Reads any admin route (read) |
 | `admin_request` | `method, path, query?, body?` | Calls any admin route that changes something |
@@ -150,6 +153,9 @@ subscriptions, pre-orders, settings and the rest.
 - "Which products from the clothing email sold?" → `email_get_campaign_report` (no id) to find the campaign,
   then `admin_analytics_campaign {"id": "…"}`.
 - "How many visitors did the shops have last week, and where from?" → `admin_analytics_overview {"days": 7}`.
+- "Is eBay all right? Anything waiting for me?" → `admin_ebay_status`.
+- "Which eBay listings have problems?" → `admin_ebay_listings {"status": "error,not_ready"}`; an eBay order
+  that did not come in → `admin_ebay_order_errors`, then `admin_request {"method": "POST", "path": "/ebay/order-errors/…/retry"}`.
 1. "Has the last order gone to the supplier?" → `admin_list_orders {"pageSize": 1}`,
    then `admin_get {"path": "/supplier-orders"}`.
 2. "Invoice order SO-1234 and email me the total" → `admin_list_orders {"search": "SO-1234"}`,

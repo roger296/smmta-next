@@ -46,6 +46,12 @@ export class AttributionService {
     const [order] = await db.select().from(customerOrders).where(eq(customerOrders.id, orderId)).limit(1);
     if (!order) return { status: 'not_found' };
     if (order.emailProcessedAt) return { status: 'already_processed' };
+    // eBay buyers are eBay's customers to message: never made into email
+    // contacts, marketing lists or interests (docs/ebay/SPEC.md, decision B21).
+    if (order.sourceChannel === 'EBAY') {
+      await db.update(customerOrders).set({ emailProcessedAt: new Date() }).where(eq(customerOrders.id, orderId));
+      return { status: 'no_contact' };
+    }
 
     const [customer] = await db.select().from(customers).where(eq(customers.id, order.customerId)).limit(1);
     let contactId = customer?.contactId ?? null;

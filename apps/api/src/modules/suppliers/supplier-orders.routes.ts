@@ -16,6 +16,7 @@ import { getDb } from '../../config/database.js';
 import { supplierOrders, suppliers } from '../../db/schema/index.js';
 import { requireAuth } from '../../shared/middleware/auth.js';
 import { ShipOrderNotFoundError, ShipOrderService } from '../shipping/ship-order.service.js';
+import { requestFulfilmentPush } from '../ebay/fulfilment.service.js';
 
 const idParamSchema = z.object({ id: z.string().uuid() });
 const shipOrders = new ShipOrderService();
@@ -126,6 +127,10 @@ export async function supplierOrdersRoutes(app: FastifyInstance) {
         updatedAt: new Date(),
       })
       .where(eq(supplierOrders.id, id));
+
+    // An eBay order's supplier parcel gets its tracking uploaded to eBay
+    // (modules/ebay); any other order is untouched.
+    await requestFulfilmentPush(row.customerOrderId, 'supplier-shipped');
 
     // An order made only of drop-shipped lines ships when its last supplier
     // order does: invoice, SHIPPED status and the customer's shipped email.

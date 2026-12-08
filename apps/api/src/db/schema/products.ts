@@ -102,6 +102,8 @@ export const products = pgTable(
   (t) => ({
     productsCompanySlugUnq: uniqueIndex('products_company_id_slug_unq').on(t.companyId, t.slug),
     productsGroupIdIdx: index('products_group_id_idx').on(t.groupId),
+    // eBay's hourly evaluate reads products changed since its last run.
+    productsUpdatedAtIdx: index('products_updated_at_idx').on(t.updatedAt),
   }),
 );
 
@@ -228,6 +230,11 @@ export const stockItems = pgTable('stock_items', {
   stockItemsProductSerialUnq: uniqueIndex('stock_items_product_serial_unq')
     .on(t.companyId, t.productId, sql`lower(${t.serialNumber})`)
     .where(sql`${t.serialNumber} IS NOT NULL AND ${t.deletedAt} IS NULL`),
+  // Free stock per product (eBay quantities, storefront availability) and
+  // "what changed since" (eBay's hourly evaluate): found scanning in the
+  // eBay load test (docs/ebay/BUILD_LOG.md, section 11).
+  stockItemsProductStatusIdx: index('stock_items_product_status_idx').on(t.productId, t.status),
+  stockItemsUpdatedAtIdx: index('stock_items_updated_at_idx').on(t.updatedAt),
 }));
 
 // ============================================================

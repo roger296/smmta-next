@@ -65,6 +65,7 @@ function OrdersListPage() {
   const navigate = useNavigate();
   const [search, setSearch] = React.useState('');
   const [status, setStatus] = React.useState<OrderStatus | ''>('');
+  const [channel, setChannel] = React.useState<'' | 'EBAY'>('');
   const debounced = useDebouncedSearch(search, 300);
   const [page, setPage] = React.useState(1);
   const pageSize = 25;
@@ -74,6 +75,7 @@ function OrdersListPage() {
     pageSize,
     search: debounced || undefined,
     status: status || undefined,
+    sourceChannel: channel || undefined,
   });
 
   return (
@@ -121,6 +123,21 @@ function OrdersListPage() {
                 {s.label}
               </SelectItem>
             ))}
+          </SelectContent>
+        </Select>
+        <Select
+          value={channel || 'all'}
+          onValueChange={(v) => {
+            setChannel(v === 'EBAY' ? 'EBAY' : '');
+            setPage(1);
+          }}
+        >
+          <SelectTrigger className="w-40" aria-label="Filter by channel">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All channels</SelectItem>
+            <SelectItem value="EBAY">eBay</SelectItem>
           </SelectContent>
         </Select>
       </div>

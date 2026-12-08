@@ -1,0 +1,20 @@
+{
+  "title": "PLA Basic 1.75mm 1kg",
+  "description": "<p>Prints first time.</p>",
+  "imageUrls": [
+    "https://img.example.com/102.jpg",
+    "https://img.example.com/103.jpg",
+    "https://img.example.com/101.jpg"
+  ],
+  "aspects": {
+    "Material": ["Cotton"],
+    "Brand": ["Gildan"]
+  },
+  "variantSKUs": ["H-102", "H-103", "H-101"],
+  "variesBy": {
+    "specifications": [
+      { "name": "Colour", "values": ["Black", "Galaxy Blue", "Red"] }
+    ],
+    "aspectsImageVariesBy": ["Colour"]
+  }
+}

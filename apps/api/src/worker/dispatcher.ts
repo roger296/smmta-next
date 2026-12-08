@@ -15,7 +15,7 @@
  */
 import type PgBoss from 'pg-boss';
 import type { Logger } from 'pino';
-import { asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { getDb } from '../config/database.js';
 import { domainEvents } from '../db/schema/index.js';
 import { DEAD_LETTER_QUEUE, handlersFor, retryPolicyFor } from './registry.js';
@@ -29,6 +29,12 @@ export interface DispatchOptions {
    * that window, letting a test prove exactly-once across a "restart".
    */
   onAfterEnqueue?: (eventId: string) => void | Promise<void>;
+  /**
+   * Only this company's events. The worker leaves it unset (one deployment is
+   * one company); tests set it so events other test files leave in the shared
+   * test database cannot get in the way.
+   */
+  companyId?: string;
 }
 
 /** Dispatch one event by id inside its own transaction. Returns true if it was
@@ -75,13 +81,13 @@ export async function dispatchOne(
 /** Poll a batch of unprocessed events and dispatch each. Returns the count
  *  actually processed this pass. */
 export async function dispatchPending(boss: PgBoss, opts: DispatchOptions = {}): Promise<number> {
-  const { limit = 100, logger } = opts;
+  const { limit = 100, logger, companyId } = opts;
   const db = getDb();
 
   const candidates = await db
     .select({ id: domainEvents.id })
     .from(domainEvents)
-    .where(isNull(domainEvents.processedAt))
+    .where(and(isNull(domainEvents.processedAt), companyId ? eq(domainEvents.companyId, companyId) : undefined))
     .orderBy(asc(domainEvents.createdAt))
     .limit(limit);
 

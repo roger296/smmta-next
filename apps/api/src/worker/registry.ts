@@ -14,6 +14,7 @@
  */
 import type { DomainEventType } from '../shared/events/types.js';
 import { EMAIL_SCHEDULED_JOBS } from '../modules/email/jobs/schedule.js';
+import { EBAY_SCHEDULED_JOBS } from '../modules/ebay/jobs/schedule.js';
 
 // ---- Event-driven handler queues (§12.3 "Event-driven handlers") ----
 export const HANDLER_QUEUES = [
@@ -33,6 +34,18 @@ export const HANDLER_QUEUES = [
   'email-verify',
   // Email system: attribute an order to an email click; interests, last order.
   'email-order-placed',
+  // eBay integration (modules/ebay): process one stored webhook event.
+  'ebay-notification-process',
+  // eBay: create, change or end one listing.
+  'ebay-listing-publish',
+  // eBay: send quantities that fell for the products of a stock.level_changed event.
+  'ebay-stock-push',
+  // eBay: import one order (from the ORDER_CONFIRMATION webhook).
+  'ebay-order-import',
+  // eBay: upload courier and tracking for an order's shipped parcels.
+  'ebay-fulfilment-push',
+  // eBay: apply the cancellation decision for one order.
+  'ebay-cancellation',
 ] as const;
 
 export type HandlerQueue = (typeof HANDLER_QUEUES)[number];
@@ -64,9 +77,18 @@ export const EVENT_HANDLERS: Partial<Record<DomainEventType, HandlerQueue[]>> = 
   // A released order gets the pick note and label it was refused while held.
   'order.released': ['create-pick-note', 'create-shipping-label'],
   // A shipped order tells the customer, with the courier and tracking number.
-  'order.dispatched': ['send-dispatch-email'],
+  // eBay orders also get their tracking uploaded (other orders: the job does nothing).
+  'order.dispatched': ['send-dispatch-email', 'ebay-fulfilment-push'],
   // Email system (modules/email).
   'email.contact_created': ['email-verify'],
+  // eBay integration: a stored webhook event is processed by topic.
+  'ebay.notification_received': ['ebay-notification-process'],
+  'ebay.listing_publish_requested': ['ebay-listing-publish'],
+  // Free stock may have fallen: eBay is told within the minute (modules/ebay).
+  'stock.level_changed': ['ebay-stock-push'],
+  'ebay.order_import_requested': ['ebay-order-import'],
+  'ebay.fulfilment_push_requested': ['ebay-fulfilment-push'],
+  'ebay.cancellation_check_requested': ['ebay-cancellation'],
 };
 
 /**
@@ -126,6 +148,8 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
   { name: 'analytics-nightly', cron: '30 1 * * *', tz: 'Europe/London', description: 'Nightly 01:30 UK: Store Analytics daily totals, old salts and 13-month-old events deleted' },
   // Email system (modules/email/jobs/schedule.ts).
   ...EMAIL_SCHEDULED_JOBS,
+  // eBay integration (modules/ebay/jobs/schedule.ts).
+  ...EBAY_SCHEDULED_JOBS,
 ];
 
 // ---- Retry / dead-letter policy (§12.3) ----
@@ -146,6 +170,22 @@ export const RETRY_POLICY: Record<string, { retryLimit: number; retryDelay: numb
   'create-supplier-orders': { retryLimit: 5, retryDelay: 30 },
   // Bouncer: 3 retries, a minute apart and growing (pg-boss backs off).
   'email-verify': { retryLimit: 3, retryDelay: 60 },
+  // Idempotent per inbox row: a processed row is skipped.
+  'ebay-notification-process': { retryLimit: 5, retryDelay: 30 },
+  // Safe to retry: every eBay call is keyed in ebay_sync_log, and an ambiguous
+  // one is read back before it is repeated.
+  'ebay-listing-publish': { retryLimit: 6, retryDelay: 60 },
+  // Absolute quantities: resending is harmless; marks stay until a pass succeeds.
+  'ebay-stock-push': { retryLimit: 5, retryDelay: 30 },
+  // Three attempts in all (decision: the job retries by itself three times),
+  // then the order waits in Order errors with an alert. Duplicates are refused
+  // by the unique eBay order link, so a retry can never import twice.
+  'ebay-order-import': { retryLimit: 2, retryDelay: 60 },
+  // Keyed per order and parcel in ebay_sync_log; an unknown outcome is read
+  // back from eBay before anything is sent again.
+  'ebay-fulfilment-push': { retryLimit: 6, retryDelay: 120 },
+  // State-keyed: a repeat acts once; approve is keyed per cancellation id.
+  'ebay-cancellation': { retryLimit: 5, retryDelay: 60 },
 };
 
 export const DEFAULT_RETRY = { retryLimit: 3, retryDelay: 15 } as const;

@@ -4,6 +4,7 @@
  * pipeline + approval queue) and the swap-at-locked-price flow. Boring code
  * detects the condition; the LLM only drafts.
  */
+import { emitStockLevelChanged } from '../../shared/events/stock-level.js';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { getDb } from '../../config/database.js';
 import { getSingletonCompanyId } from '../../shared/auth/company.js';
@@ -187,6 +188,7 @@ export class NotificationService {
 
       // Repoint the line to warehouse; keep the locked price (money conserved).
       await tx.update(preorderOrderLines).set({ poolRef: 'warehouse' }).where(eq(preorderOrderLines.id, lineId));
+      await emitStockLevelChanged(tx, [product!.id], 'preorder_swap');
     });
   }
 }

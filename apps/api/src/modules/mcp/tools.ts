@@ -294,6 +294,35 @@ export const ADMIN_TOOLS: AdminTool[] = [
     call: (a) => ({ method: 'GET', path: `/analytics/campaigns/${enc(a.id)}` }),
   },
 
+  // ── eBay (docs/ebay/RUNBOOK.md) ───────────────────────────────
+  {
+    name: 'admin_ebay_status',
+    description:
+      "The eBay integration at a glance: sandbox or production, each switch (listing, stock, order import, tracking, automatic cancellation approval), each eBay channel's connection and authorisation expiry, whether it is paused, its last clean order poll and listings by status, the open alerts (cancellations waiting, late dispatch, missing tracking, import failures, drift…) and how many eBay orders could not be imported.",
+    input: {},
+    call: () => ({ method: 'GET', path: '/ebay/summary' }),
+  },
+  {
+    name: 'admin_ebay_listings',
+    description:
+      "eBay listings, newest change first: product or group, status (active, out of stock, queued, not ready, error, ended), the quantity eBay was last sent beside the quantity it would be sent now, price, delivery cost, last sync, last problem and the eBay link. Filter by status (comma-separated) or search by name, stock code or eBay item number. Uses the first eBay channel unless channelId is given.",
+    input: {
+      status: z.string().optional().describe('e.g. "error,not_ready" or "active"'),
+      q: z.string().optional().describe('Name, stock code or eBay item number'),
+      page: z.number().int().min(1).optional(),
+      pageSize: z.number().int().min(1).max(200).optional(),
+      channelId: z.string().uuid().optional().describe('An eBay channel id (admin_ebay_status)'),
+    },
+    call: (a) => ({ method: 'GET', path: '/ebay/listings', query: a }),
+  },
+  {
+    name: 'admin_ebay_order_errors',
+    description:
+      'eBay orders that could not be imported, with the reason and number of attempts (e.g. an unknown SKU). Retry one with admin_request POST /ebay/order-errors/{id}/retry, or mark it dealt with by POST /ebay/order-errors/{id}/resolve.',
+    input: { includeResolved: z.boolean().optional().describe('Also show ones already dealt with') },
+    call: (a) => ({ method: 'GET', path: '/ebay/order-errors', query: a.includeResolved ? { includeResolved: 'true' } : {} }),
+  },
+
   // ── Everything else ───────────────────────────────────────────
   {
     name: 'admin_list_endpoints',

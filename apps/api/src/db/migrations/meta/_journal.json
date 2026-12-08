@@ -414,6 +414,55 @@
       "when": 1796197375848,
       "tag": "0058_site_stats",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796631958300,
+      "tag": "0059_ebay_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1796633182612,
+      "tag": "0060_ebay_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796633827770,
+      "tag": "0061_ebay_mapping",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796634657523,
+      "tag": "0062_ebay_listings",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796637306932,
+      "tag": "0063_ebay_stock_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796638652153,
+      "tag": "0064_ebay_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796644026473,
+      "tag": "0065_ebay_load_indexes",
+      "breakpoints": true
     }
   ]
 }

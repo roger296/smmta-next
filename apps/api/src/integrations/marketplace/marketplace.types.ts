@@ -96,3 +96,33 @@ export interface MarketplaceImportedOrder {
   orderId: string;
   orderNumber: string;
 }
+
+/**
+ * An order whose lines are already resolved to products, with where each
+ * ships from (MarketplaceService.importResolvedOrder).
+ */
+export interface ResolvedMarketplaceOrder {
+  thirdPartyOrderId: string;
+  sourceChannel: MarketplaceOrder['sourceChannel'];
+  customer: { name: string; email?: string; phone?: string; marketplace: string; marketplaceUsername?: string };
+  deliveryAddress: MarketplaceAddress;
+  courierName?: string;
+  warehouseId?: string;
+  orderDate: string;
+  currencyCode: string;
+  deliveryCharge: number;
+  taxInclusive: boolean;
+  vatTreatment: 'STANDARD_VAT_20' | 'REDUCED_VAT_5' | 'ZERO_RATED' | 'EXEMPT' | 'OUTSIDE_SCOPE' | 'REVERSE_CHARGE' | 'POSTPONED_VAT';
+  paymentMethod?: string;
+  customerOrderNumber?: string;
+  rawData?: Record<string, unknown>;
+  lines: Array<{
+    productId: string;
+    quantity: number;
+    pricePerUnit: number;
+    taxRate: number;
+    fulfilmentSource: 'WAREHOUSE' | 'SUPPLIER';
+    supplierId?: string | null;
+    thirdPartyProductId?: string;
+  }>;
+}

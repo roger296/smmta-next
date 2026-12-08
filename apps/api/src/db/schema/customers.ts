@@ -1,4 +1,4 @@
-import { pgTable, varchar, decimal, boolean, integer, text, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { pgTable, varchar, decimal, boolean, integer, text, uuid, jsonb, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 import { pk, companyId, auditTimestamps, oldId, vatTreatmentEnum } from './common.js';
 import { currencies } from './reference.js';
@@ -34,6 +34,16 @@ export const customers = pgTable('customers', {
   taxRatePercent: decimal('tax_rate_percent', { precision: 5, scale: 2 }).default('20'),
   vatTreatment: vatTreatmentEnum('vat_treatment').notNull().default('STANDARD_VAT_20'),
   vatRegistrationNumber: varchar('vat_registration_number', { length: 50 }),
+  /**
+   * Marketplace buyer identities (docs/ebay/SPEC.md § Data model), so a repeat
+   * eBay buyer matches one customer whatever alias email eBay supplies.
+   * `deletionRequestedAt` is set when the marketplace sends an
+   * account-deletion notice (decision B30).
+   */
+  marketplaceUsernames: jsonb('marketplace_usernames')
+    .$type<Array<{ marketplace: string; username: string; userId?: string; deletionRequestedAt?: string; anonymisedAt?: string }>>()
+    .notNull()
+    .default([]),
   companyRegistrationNumber: varchar('company_registration_number', { length: 50 }),
   countryCode: varchar('country_code', { length: 3 }),
   defaultRevenueAccountCode: varchar('default_revenue_account_code', { length: 10 }),

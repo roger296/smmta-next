@@ -83,7 +83,7 @@ describe('handler registry', () => {
   it('handlersFor returns the mapped queues and [] for unmapped events', () => {
     expect(handlersFor('interest.flag_created')).toEqual(['threshold-check']);
     expect(handlersFor('stock.replenished')).toEqual(['back-in-stock-fanout']);
-    expect(handlersFor('order.dispatched')).toEqual(['send-dispatch-email']);
+    expect(handlersFor('order.dispatched')).toEqual(['send-dispatch-email', 'ebay-fulfilment-push']);
     expect(handlersFor('order.refunded')).toEqual([]);
     expect(handlersFor('order.paid')).toEqual(['create-shipping-label', 'create-pick-note', 'create-supplier-orders', 'email-order-placed']);
     expect(handlersFor('order.created')).toEqual(['create-pick-note', 'email-order-placed']);

@@ -62,6 +62,23 @@ export const DOMAIN_EVENT_TYPES = [
   // Email system: a contact was created from something a person did
   // (checkout, a form, a request) and should be address-verified.
   'email.contact_created',
+  // eBay integration (docs/ebay/SPEC.md): a verified webhook event was stored
+  // in the ebay_notifications inbox and waits to be processed.
+  'ebay.notification_received',
+  // eBay: the listing engine wants a listing created, changed or ended.
+  'ebay.listing_publish_requested',
+  // Free stock of these products may have fallen (a checkout reservation, an
+  // allocation, a write-off, a supplier poll). Emitted, never computed, so the
+  // paths that change stock stay fast; consumers work out what changed.
+  'stock.level_changed',
+  // eBay: an order should be imported (from the ORDER_CONFIRMATION webhook).
+  'ebay.order_import_requested',
+  // eBay: tell eBay about shipped parcels of an order (a supplier parcel
+  // shipped, or Send again on the order page). order.dispatched also does.
+  'ebay.fulfilment_push_requested',
+  // eBay: check one imported order's cancellation (from the
+  // ORDER_CANCELLATION_ACTIVITY webhook); the poll checks inline.
+  'ebay.cancellation_check_requested',
 ] as const;
 
 export type DomainEventType = (typeof DOMAIN_EVENT_TYPES)[number];
@@ -77,7 +94,10 @@ export type AggregateType =
   | 'subscription'
   | 'draft'
   | 'consent'
-  | 'email_contact';
+  | 'email_contact'
+  | 'ebay_notification'
+  | 'ebay_listing'
+  | 'ebay_order';
 
 export interface EmitDomainEventInput {
   eventType: DomainEventType;

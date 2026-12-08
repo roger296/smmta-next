@@ -90,3 +90,21 @@ imports, lint nits) is omitted.
 - Cause: the mock-mollie helper emitted `record.status = 'cancelled'` (British spelling, two Ls) but Mollie's actual API uses `'canceled'` (American spelling, one L). The storefront's `MollieStatus` type and `isTerminalNonPaid()` check (in `apps/store/lib/mollie.ts`) match Mollie's canonical spelling — so when the mock returned `'cancelled'`, `isTerminalNonPaid` returned false, the cancelled-path branch in `finalizeFromMollie` never fired, and the checkout stayed in PAYING. The page polled forever, the failure-banner toBeVisible() timed out at 15s.
 - Changed the mock to emit `'canceled'` (one L). Both the `PaymentRecord['status']` type and the runtime status assignment.
 - The `MollieScenario` type in the helper still uses `'cancelled'` — that's an *internal* test-only enum, never sent over the wire. Leaving it British so test code reads naturally; only the wire-format flips. The storefront never sees the enum.
+
+## eBay integration (branch `feat/ebay-integration`)
+
+The `ebay-uk` channel becomes a two-way eBay connection: OAuth connection, notifications, category mapping and delivery costs, rule-driven single and variation listings, stock and price sync, order import, tracking upload, cancellations, alerts, an Activity screen and connector tools. Spec, runbook, build log, blockers and handover are in `docs/ebay/`. Everything ships switched off. The old paste-a-token `EbayConnector` and the eBay tab of the marketplace import page are removed.
+
+Bugs found and fixed while building it (each with a regression test; details in `docs/ebay/BUILD_LOG.md`):
+
+- Token refresh was not single-flight, and a forced refresh after a 401 could reuse the token eBay had just refused.
+- The account-deletion update passed ids as a list rather than a Postgres array; the notification destination's idempotency key was not scoped to the account.
+- Long supplier names were cut to the same postage-policy name.
+- A live listing in Error was not withdrawn when it left scope; a product with no stock anywhere flipped its source to supplier; one site literal outside the site profile.
+- A group losing a member mid-move listed the other member singly; a group with no axes stalled as Not ready.
+- Revisions were counted per call instead of per variation; the push pass skipped (and lost marks) when another held the lock; stock events filled the outbox for products not on eBay.
+- A promotion that did not divide by the quantity left a penny difference with nothing to say so.
+- A parcel shipped while paused was never sent afterwards; the shipped date could be in the future.
+- An old declined cancellation could lift a later hold; one failing cancellation check stopped the order poll; a failed cancellation was never tried again.
+
+Found and left for a decision: the Amazon, Etsy and Shopify imports add VAT on top of VAT-inclusive prices (`docs/ebay/BLOCKERS.md` B-7.2).

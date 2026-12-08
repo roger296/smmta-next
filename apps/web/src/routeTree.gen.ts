@@ -67,9 +67,17 @@ import { Route as AuthedMessagingContactsIndexRouteImport } from './routes/_auth
 import { Route as AuthedMessagingCampaignsIndexRouteImport } from './routes/_authed/messaging/campaigns/index'
 import { Route as AuthedMessagingAutomationsIndexRouteImport } from './routes/_authed/messaging/automations/index'
 import { Route as AuthedMessagingAudiencesIndexRouteImport } from './routes/_authed/messaging/audiences/index'
+import { Route as AuthedIntegrationsEbayIndexRouteImport } from './routes/_authed/integrations/ebay/index'
 import { Route as AuthedXExtPageRouteImport } from './routes/_authed/x/$ext.$page'
 import { Route as AuthedMessagingContactsIdRouteImport } from './routes/_authed/messaging/contacts/$id'
 import { Route as AuthedMessagingCampaignsIdRouteImport } from './routes/_authed/messaging/campaigns/$id'
+import { Route as AuthedIntegrationsEbayScopeRouteImport } from './routes/_authed/integrations/ebay/scope'
+import { Route as AuthedIntegrationsEbayOrderErrorsRouteImport } from './routes/_authed/integrations/ebay/order-errors'
+import { Route as AuthedIntegrationsEbayNotReadyRouteImport } from './routes/_authed/integrations/ebay/not-ready'
+import { Route as AuthedIntegrationsEbayListingsRouteImport } from './routes/_authed/integrations/ebay/listings'
+import { Route as AuthedIntegrationsEbayDeliveryCostsRouteImport } from './routes/_authed/integrations/ebay/delivery-costs'
+import { Route as AuthedIntegrationsEbayCategoriesRouteImport } from './routes/_authed/integrations/ebay/categories'
+import { Route as AuthedIntegrationsEbayActivityRouteImport } from './routes/_authed/integrations/ebay/activity'
 
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
@@ -376,6 +384,12 @@ const AuthedMessagingAudiencesIndexRoute =
     path: '/audiences/',
     getParentRoute: () => AuthedMessagingRouteRoute,
   } as any)
+const AuthedIntegrationsEbayIndexRoute =
+  AuthedIntegrationsEbayIndexRouteImport.update({
+    id: '/integrations/ebay/',
+    path: '/integrations/ebay/',
+    getParentRoute: () => AuthedRouteRoute,
+  } as any)
 const AuthedXExtPageRoute = AuthedXExtPageRouteImport.update({
   id: '/x/$ext/$page',
   path: '/x/$ext/$page',
@@ -392,6 +406,48 @@ const AuthedMessagingCampaignsIdRoute =
     id: '/campaigns/$id',
     path: '/campaigns/$id',
     getParentRoute: () => AuthedMessagingRouteRoute,
+  } as any)
+const AuthedIntegrationsEbayScopeRoute =
+  AuthedIntegrationsEbayScopeRouteImport.update({
+    id: '/integrations/ebay/scope',
+    path: '/integrations/ebay/scope',
+    getParentRoute: () => AuthedRouteRoute,
+  } as any)
+const AuthedIntegrationsEbayOrderErrorsRoute =
+  AuthedIntegrationsEbayOrderErrorsRouteImport.update({
+    id: '/integrations/ebay/order-errors',
+    path: '/integrations/ebay/order-errors',
+    getParentRoute: () => AuthedRouteRoute,
+  } as any)
+const AuthedIntegrationsEbayNotReadyRoute =
+  AuthedIntegrationsEbayNotReadyRouteImport.update({
+    id: '/integrations/ebay/not-ready',
+    path: '/integrations/ebay/not-ready',
+    getParentRoute: () => AuthedRouteRoute,
+  } as any)
+const AuthedIntegrationsEbayListingsRoute =
+  AuthedIntegrationsEbayListingsRouteImport.update({
+    id: '/integrations/ebay/listings',
+    path: '/integrations/ebay/listings',
+    getParentRoute: () => AuthedRouteRoute,
+  } as any)
+const AuthedIntegrationsEbayDeliveryCostsRoute =
+  AuthedIntegrationsEbayDeliveryCostsRouteImport.update({
+    id: '/integrations/ebay/delivery-costs',
+    path: '/integrations/ebay/delivery-costs',
+    getParentRoute: () => AuthedRouteRoute,
+  } as any)
+const AuthedIntegrationsEbayCategoriesRoute =
+  AuthedIntegrationsEbayCategoriesRouteImport.update({
+    id: '/integrations/ebay/categories',
+    path: '/integrations/ebay/categories',
+    getParentRoute: () => AuthedRouteRoute,
+  } as any)
+const AuthedIntegrationsEbayActivityRoute =
+  AuthedIntegrationsEbayActivityRouteImport.update({
+    id: '/integrations/ebay/activity',
+    path: '/integrations/ebay/activity',
+    getParentRoute: () => AuthedRouteRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -443,9 +499,17 @@ export interface FileRoutesByFullPath {
   '/supplier-invoices/': typeof AuthedSupplierInvoicesIndexRoute
   '/supplier-orders/': typeof AuthedSupplierOrdersIndexRoute
   '/suppliers/': typeof AuthedSuppliersIndexRoute
+  '/integrations/ebay/activity': typeof AuthedIntegrationsEbayActivityRoute
+  '/integrations/ebay/categories': typeof AuthedIntegrationsEbayCategoriesRoute
+  '/integrations/ebay/delivery-costs': typeof AuthedIntegrationsEbayDeliveryCostsRoute
+  '/integrations/ebay/listings': typeof AuthedIntegrationsEbayListingsRoute
+  '/integrations/ebay/not-ready': typeof AuthedIntegrationsEbayNotReadyRoute
+  '/integrations/ebay/order-errors': typeof AuthedIntegrationsEbayOrderErrorsRoute
+  '/integrations/ebay/scope': typeof AuthedIntegrationsEbayScopeRoute
   '/messaging/campaigns/$id': typeof AuthedMessagingCampaignsIdRoute
   '/messaging/contacts/$id': typeof AuthedMessagingContactsIdRoute
   '/x/$ext/$page': typeof AuthedXExtPageRoute
+  '/integrations/ebay/': typeof AuthedIntegrationsEbayIndexRoute
   '/messaging/audiences/': typeof AuthedMessagingAudiencesIndexRoute
   '/messaging/automations/': typeof AuthedMessagingAutomationsIndexRoute
   '/messaging/campaigns/': typeof AuthedMessagingCampaignsIndexRoute
@@ -504,9 +568,17 @@ export interface FileRoutesByTo {
   '/supplier-invoices': typeof AuthedSupplierInvoicesIndexRoute
   '/supplier-orders': typeof AuthedSupplierOrdersIndexRoute
   '/suppliers': typeof AuthedSuppliersIndexRoute
+  '/integrations/ebay/activity': typeof AuthedIntegrationsEbayActivityRoute
+  '/integrations/ebay/categories': typeof AuthedIntegrationsEbayCategoriesRoute
+  '/integrations/ebay/delivery-costs': typeof AuthedIntegrationsEbayDeliveryCostsRoute
+  '/integrations/ebay/listings': typeof AuthedIntegrationsEbayListingsRoute
+  '/integrations/ebay/not-ready': typeof AuthedIntegrationsEbayNotReadyRoute
+  '/integrations/ebay/order-errors': typeof AuthedIntegrationsEbayOrderErrorsRoute
+  '/integrations/ebay/scope': typeof AuthedIntegrationsEbayScopeRoute
   '/messaging/campaigns/$id': typeof AuthedMessagingCampaignsIdRoute
   '/messaging/contacts/$id': typeof AuthedMessagingContactsIdRoute
   '/x/$ext/$page': typeof AuthedXExtPageRoute
+  '/integrations/ebay': typeof AuthedIntegrationsEbayIndexRoute
   '/messaging/audiences': typeof AuthedMessagingAudiencesIndexRoute
   '/messaging/automations': typeof AuthedMessagingAutomationsIndexRoute
   '/messaging/campaigns': typeof AuthedMessagingCampaignsIndexRoute
@@ -568,9 +640,17 @@ export interface FileRoutesById {
   '/_authed/supplier-invoices/': typeof AuthedSupplierInvoicesIndexRoute
   '/_authed/supplier-orders/': typeof AuthedSupplierOrdersIndexRoute
   '/_authed/suppliers/': typeof AuthedSuppliersIndexRoute
+  '/_authed/integrations/ebay/activity': typeof AuthedIntegrationsEbayActivityRoute
+  '/_authed/integrations/ebay/categories': typeof AuthedIntegrationsEbayCategoriesRoute
+  '/_authed/integrations/ebay/delivery-costs': typeof AuthedIntegrationsEbayDeliveryCostsRoute
+  '/_authed/integrations/ebay/listings': typeof AuthedIntegrationsEbayListingsRoute
+  '/_authed/integrations/ebay/not-ready': typeof AuthedIntegrationsEbayNotReadyRoute
+  '/_authed/integrations/ebay/order-errors': typeof AuthedIntegrationsEbayOrderErrorsRoute
+  '/_authed/integrations/ebay/scope': typeof AuthedIntegrationsEbayScopeRoute
   '/_authed/messaging/campaigns/$id': typeof AuthedMessagingCampaignsIdRoute
   '/_authed/messaging/contacts/$id': typeof AuthedMessagingContactsIdRoute
   '/_authed/x/$ext/$page': typeof AuthedXExtPageRoute
+  '/_authed/integrations/ebay/': typeof AuthedIntegrationsEbayIndexRoute
   '/_authed/messaging/audiences/': typeof AuthedMessagingAudiencesIndexRoute
   '/_authed/messaging/automations/': typeof AuthedMessagingAutomationsIndexRoute
   '/_authed/messaging/campaigns/': typeof AuthedMessagingCampaignsIndexRoute
@@ -632,9 +712,17 @@ export interface FileRouteTypes {
     | '/supplier-invoices/'
     | '/supplier-orders/'
     | '/suppliers/'
+    | '/integrations/ebay/activity'
+    | '/integrations/ebay/categories'
+    | '/integrations/ebay/delivery-costs'
+    | '/integrations/ebay/listings'
+    | '/integrations/ebay/not-ready'
+    | '/integrations/ebay/order-errors'
+    | '/integrations/ebay/scope'
     | '/messaging/campaigns/$id'
     | '/messaging/contacts/$id'
     | '/x/$ext/$page'
+    | '/integrations/ebay/'
     | '/messaging/audiences/'
     | '/messaging/automations/'
     | '/messaging/campaigns/'
@@ -693,9 +781,17 @@ export interface FileRouteTypes {
     | '/supplier-invoices'
     | '/supplier-orders'
     | '/suppliers'
+    | '/integrations/ebay/activity'
+    | '/integrations/ebay/categories'
+    | '/integrations/ebay/delivery-costs'
+    | '/integrations/ebay/listings'
+    | '/integrations/ebay/not-ready'
+    | '/integrations/ebay/order-errors'
+    | '/integrations/ebay/scope'
     | '/messaging/campaigns/$id'
     | '/messaging/contacts/$id'
     | '/x/$ext/$page'
+    | '/integrations/ebay'
     | '/messaging/audiences'
     | '/messaging/automations'
     | '/messaging/campaigns'
@@ -756,9 +852,17 @@ export interface FileRouteTypes {
     | '/_authed/supplier-invoices/'
     | '/_authed/supplier-orders/'
     | '/_authed/suppliers/'
+    | '/_authed/integrations/ebay/activity'
+    | '/_authed/integrations/ebay/categories'
+    | '/_authed/integrations/ebay/delivery-costs'
+    | '/_authed/integrations/ebay/listings'
+    | '/_authed/integrations/ebay/not-ready'
+    | '/_authed/integrations/ebay/order-errors'
+    | '/_authed/integrations/ebay/scope'
     | '/_authed/messaging/campaigns/$id'
     | '/_authed/messaging/contacts/$id'
     | '/_authed/x/$ext/$page'
+    | '/_authed/integrations/ebay/'
     | '/_authed/messaging/audiences/'
     | '/_authed/messaging/automations/'
     | '/_authed/messaging/campaigns/'
@@ -1183,6 +1287,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedMessagingAudiencesIndexRouteImport
       parentRoute: typeof AuthedMessagingRouteRoute
     }
+    '/_authed/integrations/ebay/': {
+      id: '/_authed/integrations/ebay/'
+      path: '/integrations/ebay'
+      fullPath: '/integrations/ebay/'
+      preLoaderRoute: typeof AuthedIntegrationsEbayIndexRouteImport
+      parentRoute: typeof AuthedRouteRoute
+    }
     '/_authed/x/$ext/$page': {
       id: '/_authed/x/$ext/$page'
       path: '/x/$ext/$page'
@@ -1203,6 +1314,55 @@ declare module '@tanstack/react-router' {
       fullPath: '/messaging/campaigns/$id'
       preLoaderRoute: typeof AuthedMessagingCampaignsIdRouteImport
       parentRoute: typeof AuthedMessagingRouteRoute
+    }
+    '/_authed/integrations/ebay/scope': {
+      id: '/_authed/integrations/ebay/scope'
+      path: '/integrations/ebay/scope'
+      fullPath: '/integrations/ebay/scope'
+      preLoaderRoute: typeof AuthedIntegrationsEbayScopeRouteImport
+      parentRoute: typeof AuthedRouteRoute
+    }
+    '/_authed/integrations/ebay/order-errors': {
+      id: '/_authed/integrations/ebay/order-errors'
+      path: '/integrations/ebay/order-errors'
+      fullPath: '/integrations/ebay/order-errors'
+      preLoaderRoute: typeof AuthedIntegrationsEbayOrderErrorsRouteImport
+      parentRoute: typeof AuthedRouteRoute
+    }
+    '/_authed/integrations/ebay/not-ready': {
+      id: '/_authed/integrations/ebay/not-ready'
+      path: '/integrations/ebay/not-ready'
+      fullPath: '/integrations/ebay/not-ready'
+      preLoaderRoute: typeof AuthedIntegrationsEbayNotReadyRouteImport
+      parentRoute: typeof AuthedRouteRoute
+    }
+    '/_authed/integrations/ebay/listings': {
+      id: '/_authed/integrations/ebay/listings'
+      path: '/integrations/ebay/listings'
+      fullPath: '/integrations/ebay/listings'
+      preLoaderRoute: typeof AuthedIntegrationsEbayListingsRouteImport
+      parentRoute: typeof AuthedRouteRoute
+    }
+    '/_authed/integrations/ebay/delivery-costs': {
+      id: '/_authed/integrations/ebay/delivery-costs'
+      path: '/integrations/ebay/delivery-costs'
+      fullPath: '/integrations/ebay/delivery-costs'
+      preLoaderRoute: typeof AuthedIntegrationsEbayDeliveryCostsRouteImport
+      parentRoute: typeof AuthedRouteRoute
+    }
+    '/_authed/integrations/ebay/categories': {
+      id: '/_authed/integrations/ebay/categories'
+      path: '/integrations/ebay/categories'
+      fullPath: '/integrations/ebay/categories'
+      preLoaderRoute: typeof AuthedIntegrationsEbayCategoriesRouteImport
+      parentRoute: typeof AuthedRouteRoute
+    }
+    '/_authed/integrations/ebay/activity': {
+      id: '/_authed/integrations/ebay/activity'
+      path: '/integrations/ebay/activity'
+      fullPath: '/integrations/ebay/activity'
+      preLoaderRoute: typeof AuthedIntegrationsEbayActivityRouteImport
+      parentRoute: typeof AuthedRouteRoute
     }
   }
 }
@@ -1288,7 +1448,15 @@ interface AuthedRouteRouteChildren {
   AuthedSupplierInvoicesIndexRoute: typeof AuthedSupplierInvoicesIndexRoute
   AuthedSupplierOrdersIndexRoute: typeof AuthedSupplierOrdersIndexRoute
   AuthedSuppliersIndexRoute: typeof AuthedSuppliersIndexRoute
+  AuthedIntegrationsEbayActivityRoute: typeof AuthedIntegrationsEbayActivityRoute
+  AuthedIntegrationsEbayCategoriesRoute: typeof AuthedIntegrationsEbayCategoriesRoute
+  AuthedIntegrationsEbayDeliveryCostsRoute: typeof AuthedIntegrationsEbayDeliveryCostsRoute
+  AuthedIntegrationsEbayListingsRoute: typeof AuthedIntegrationsEbayListingsRoute
+  AuthedIntegrationsEbayNotReadyRoute: typeof AuthedIntegrationsEbayNotReadyRoute
+  AuthedIntegrationsEbayOrderErrorsRoute: typeof AuthedIntegrationsEbayOrderErrorsRoute
+  AuthedIntegrationsEbayScopeRoute: typeof AuthedIntegrationsEbayScopeRoute
   AuthedXExtPageRoute: typeof AuthedXExtPageRoute
+  AuthedIntegrationsEbayIndexRoute: typeof AuthedIntegrationsEbayIndexRoute
 }
 
 const AuthedRouteRouteChildren: AuthedRouteRouteChildren = {
@@ -1338,7 +1506,17 @@ const AuthedRouteRouteChildren: AuthedRouteRouteChildren = {
   AuthedSupplierInvoicesIndexRoute: AuthedSupplierInvoicesIndexRoute,
   AuthedSupplierOrdersIndexRoute: AuthedSupplierOrdersIndexRoute,
   AuthedSuppliersIndexRoute: AuthedSuppliersIndexRoute,
+  AuthedIntegrationsEbayActivityRoute: AuthedIntegrationsEbayActivityRoute,
+  AuthedIntegrationsEbayCategoriesRoute: AuthedIntegrationsEbayCategoriesRoute,
+  AuthedIntegrationsEbayDeliveryCostsRoute:
+    AuthedIntegrationsEbayDeliveryCostsRoute,
+  AuthedIntegrationsEbayListingsRoute: AuthedIntegrationsEbayListingsRoute,
+  AuthedIntegrationsEbayNotReadyRoute: AuthedIntegrationsEbayNotReadyRoute,
+  AuthedIntegrationsEbayOrderErrorsRoute:
+    AuthedIntegrationsEbayOrderErrorsRoute,
+  AuthedIntegrationsEbayScopeRoute: AuthedIntegrationsEbayScopeRoute,
   AuthedXExtPageRoute: AuthedXExtPageRoute,
+  AuthedIntegrationsEbayIndexRoute: AuthedIntegrationsEbayIndexRoute,
 }
 
 const AuthedRouteRouteWithChildren = AuthedRouteRoute._addFileChildren(

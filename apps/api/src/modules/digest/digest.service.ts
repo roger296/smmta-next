@@ -17,6 +17,7 @@ import {
   llmLog,
 } from '../../db/schema/index.js';
 import { getRecentJobFailures } from '../../worker/job-failures.js';
+import { ebayDigestBlock, type EbayDigestBlock } from '../ebay/digest-block.js';
 
 export interface DigestPayload {
   date: string;
@@ -30,6 +31,8 @@ export interface DigestPayload {
   upcomingRenewals: number;
   marketingSegments: Record<string, number>;
   jobFailures: number;
+  /** The eBay integration's last 24 hours (modules/ebay/digest-block.ts). */
+  ebay: EbayDigestBlock;
 }
 
 export class DigestService {
@@ -140,6 +143,7 @@ export class DigestService {
       upcomingRenewals: Number(renewals?.n ?? 0),
       marketingSegments,
       jobFailures,
+      ebay: await ebayDigestBlock(nowMs),
     };
   }
 }

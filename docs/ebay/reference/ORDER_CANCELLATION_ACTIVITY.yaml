@@ -1,0 +1,197 @@
+asyncapi: 2.0.0
+info:
+  title: eBay Order Cancellation Activity Notifications
+  version: 1.0.1
+  description: 'This contract defines the payload for eBay order cancellation activity notifications. The service dispatches notifications to users when an order cancellation lifecycle activity occurs or when a seller response reminder is generated for an order cancellation.'
+
+channels:
+  ORDER_CANCELLATION_ACTIVITY:
+    subscribe:
+      message:
+        $ref: '#/components/messages/message'
+      bindings:
+        http:
+          type: request
+          method: POST
+          headers:
+            type: object
+            properties:
+              Content-Type:
+                type: string
+                enum: ['application/json']
+
+components:
+  messages:
+    message:
+      headers:
+        type: object
+        properties:
+          X-EBAY-SIGNATURE:
+            description: 'The ECC message signature. This signature is used to process and validate the message payload.'
+            type: string
+      payload:
+        type: object
+        properties:
+          metadata:
+            $ref: '#/components/schemas/MetaData'
+            description: 'This component represents the metadata for the notification.'
+          notification:
+            $ref: '#/components/schemas/Notification'
+            description: 'This component represents the notification details.'
+
+  schemas:
+    MetaData:
+      type: object
+      description: 'This type specifies the metadata included with the notification.'
+      properties:
+        topic:
+          type: string
+          description: 'This is the unique identifier of the Notification topic.'
+        schemaVersion:
+          type: string
+          description: 'This specifies the version number of the topic schema.'
+        deprecated:
+          type: boolean
+          description: 'This Boolean field indicates whether or not the topic is active or deprecated.'
+          default: false
+
+    Notification:
+      type: object
+      description: 'This type includes information about the notification.'
+      properties:
+        notificationId:
+          type: string
+          description: 'This is the unique identifier of the specific notification.'
+        eventDate:
+          type: string
+          description: 'This is the timestamp that indicates the date and time (in UTC format) when the event that triggered the notification was sent to the recipient.'
+        publishDate:
+          type: string
+          description: 'This is the timestamp that indicates the date and time (in UTC format) when the notification was sent to the recipient.'
+        publishAttemptCount:
+          type: integer
+          description: 'This integer value indicates whether this is the first, second, or third attempt to send the notification to the recipient. When a notification is sent successfully the first time, the integer value returned will be 1.'
+        data:
+          $ref: '#/components/schemas/OrderCancellationActivityData'
+          description: 'This object defines the base payload for the ORDER_CANCELLATION_ACTIVITY  notification.'
+
+    OrderCancellationActivityData:
+      type: object
+      description: 'This type defines the base payload for the ORDER_CANCELLATION_ACTIVITY  notification.'
+      properties:
+        activityType:
+          $ref: '#/components/schemas/OrderCancellationActivityType'
+          description: 'The value returned in this field indicates the type of activity that occurred with the order cancellation.'
+        activityDate:
+          type: string
+          format: date-time
+          description: 'This string is the date when the cancellation activity occurred. This date is returned as a UTC-formatted timestamp.'
+        orderCancellation:
+          $ref: '#/components/schemas/OrderCancellation'
+          description: 'This object contains detailed information on the order cancellation associated with the activity.'
+
+    OrderCancellationActivityType:
+      type: string
+      description: 'This enumeration type is used to indicate the specific order cancellation activity classification. | - **CANCELLATION_REQUESTED**: This value indicates that the notification event corresponds to an order cancellation request that was initiated. - **CANCELLATION_DECLINED**: This value indicates that the notification event corresponds to an order cancellation request that was declined. - **CANCELLATION_COMPLETED**: This value indicates that the notification event corresponds to an order cancellation request that completed and is now closed. - **SELLER_RESPONSE_REMINDER**: This value indicates that the notification event is a reminder to the seller that an action is required on their part for the cancellation request.'
+      enum:
+        - CANCELLATION_REQUESTED
+        - CANCELLATION_DECLINED
+        - CANCELLATION_COMPLETED
+        - SELLER_RESPONSE_REMINDER
+
+    OrderCancellation:
+      type: object
+      description: 'This type contains detailed information on the order cancellation associated with the activity.'
+      properties:
+        cancellationId:
+          type: string
+          description: 'This string is the unique identifier of the cancellation.'
+        cancellationStatus:
+          $ref: '#/components/schemas/ContractCancellationStatus'
+          description: 'The value in this field represents the status of the contract cancellation.'
+        requester:
+          $ref: '#/components/schemas/Requester'
+          description: 'This value indicates the party who initiated the cancellation request, such as the BUYER.'
+        requestedDate:
+          type: string
+          format: date-time
+          description: 'This string is the date when the cancellation was requested. This date is returned as a UTC-formatted timestamp.'
+        closedDate:
+          type: string
+          format: date-time
+          description: 'This string is the date when the cancellation was closed. This date is returned as a UTC-formatted timestamp. This date is only applicable and returned for closed cancellation requests'
+        seller:
+          $ref: '#/components/schemas/User'
+          description: 'This object identifies the seller involved in the cancellation request.'
+        sellerAvailableActions:
+          $ref: '#/components/schemas/ContractCancellationActions'
+          description: 'This object describes the actions currently available to the seller in response to the cancellation request.'
+        cancellationLineItems:
+          type: array
+          description: 'This object identifies the line item being cancelled and the order that it belongs to.'
+          items:
+            $ref: '#/components/schemas/OrderCancellationLineItem'
+
+    User:
+      type: object
+      description: 'This type is used to identify the seller involved in the cancellation request.'
+      properties:
+        userId:
+          type: string
+          description: 'This string is the public user identifier of the user.'
+        username:
+          type: string
+          description: 'This string is the public user name of the user.<br><br><span class=\"tablenote\"><strong>Note:</strong> Effective September 26, 2025, select developers will no longer receive username data for U.S. users through this field. Instead, an immutable user ID will be returned in its place. For more information, please refer to <a href=\"/api-docs/static/data-handling-update.html\" target=\"_blank\">Data Handling Compliance</a>.</span>.'
+
+    OrderCancellationLineItem:
+      type: object
+      description: 'This type contains the information on the order line item attached to the cancellation.'
+      properties:
+        cancellationLineItemId:
+          type: string
+          description: 'This string is the unique identifier of the cancellation line item.'
+        orderId:
+          type: string
+          description: 'This string is the unique identifier of the order.'
+        orderLineItemId:
+          type: string
+          description: 'This string is the unique identifier of the order line item.'
+
+    ContractCancellationActions:
+      type: object
+      description: 'This type contains the actions currently available to the seller.'
+      properties:
+        primaryActions:
+          type: array
+          description: 'This array contains the primary actions currently available to the seller.'
+          items:
+            $ref: '#/components/schemas/ContractCancellationAction'
+        responseDueDate:
+          type: string
+          format: date-time
+          description: 'This string is the due date for completing one of the required seller actions.'
+
+    ContractCancellationAction:
+      type: string
+      description: "This enumeration type is used to indicate a cancellation action available to the seller. | - **APPROVE**: This value indicates the buyer's cancellation request has been approved. If the order is eligible and the seller agrees, the order is canceled and the buyer is notified. - **DECLINE**: This value indicates the cancellation request has been declined. - **RETRY_REFUND**: This value indicates that the seller can retry the refund for the cancellation after a previous refund attempt failed or encountered an issue."
+      enum:
+        - APPROVE
+        - DECLINE
+        - RETRY_REFUND
+
+    Requester:
+      type: string
+      description: 'This enumeration type is used to indicate the party who initiated the cancellation. | - **BUYER**: This value indicates the cancellation was initiated by the buyer. - **SELLER**: This value indicates the cancellation was initiated by the seller. - **EBAY**: This value indicates the cancellation was initiated by eBay.'
+      enum:
+        - BUYER
+        - SELLER
+        - EBAY
+
+    ContractCancellationStatus:
+      type: string
+      description: 'This enumeration type is used to indicate the status of the contract cancellation. | - **REQUESTED**: This value indicates the cancellation has been submitted or opened and is awaiting further processing. - **PENDING**: This value indicates the cancellation is still in progress and has not reached a final outcome yet. - **DECLINED**: This value indicates the cancellation request was declined. - **COMPLETED**: This value indicates the cancellation flow finished and the cancellation was completed.'
+      enum:
+        - REQUESTED
+        - PENDING
+        - DECLINED
+        - COMPLETED
