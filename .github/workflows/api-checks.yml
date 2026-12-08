@@ -71,16 +71,8 @@ jobs:
 
       # Runs from apps/api rather than with --root: env.coverage.test.ts finds
       # .env.example relative to the working directory.
-      #
-      # agent.service.test.ts is excluded because it fails on main: its
-      # afterEach deletes chat_sessions before chat_classifications (a foreign
-      # key violation), so it also leaves llm_log spend behind that pushes
-      # marketing.service.test.ts over the daily OpenRouter cap. Remove the
-      # exclusion once that test is fixed.
       - name: Run API tests
         working-directory: apps/api
         run: |
           npx vitest run \
-            --exclude 'src/modules/storefront/reservation.concurrency.test.ts' \
-            --exclude 'src/modules/products/image-upload.routes.test.ts' \
-            --exclude 'src/modules/agent/agent.service.test.ts'
+            --exclude 'src/modules/storefront/reservation.concurrency.test.ts'
