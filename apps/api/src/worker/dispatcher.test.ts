@@ -85,13 +85,13 @@ describe('outbox-dispatcher', () => {
   it('dispatches a committed event exactly once and marks it processed', async () => {
     const id = await emitFlag();
 
-    const n = await dispatchPending(boss);
+    const n = await dispatchPending(boss, { companyId: TEST_COMPANY });
     expect(n).toBeGreaterThanOrEqual(1);
     expect(await queued(HANDLER)).toBe(1);
     expect(await eventProcessedAt(id)).not.toBeNull();
 
     // Restart: a second pass sees the event already processed → no re-enqueue.
-    await dispatchPending(boss);
+    await dispatchPending(boss, { companyId: TEST_COMPANY });
     expect(await queued(HANDLER)).toBe(1);
   });
 
@@ -101,6 +101,7 @@ describe('outbox-dispatcher', () => {
     // Crash simulation: handlers enqueue, then throw before processed_at commits.
     await expect(
       dispatchPending(boss, {
+        companyId: TEST_COMPANY,
         onAfterEnqueue: () => {
           throw new Error('crash between enqueue and commit');
         },
@@ -113,7 +114,7 @@ describe('outbox-dispatcher', () => {
     expect(await eventProcessedAt(id)).toBeNull();
 
     // Restart, clean pass: the singletonKey prevents a duplicate enqueue.
-    await dispatchPending(boss);
+    await dispatchPending(boss, { companyId: TEST_COMPANY });
     expect(await queued(HANDLER)).toBe(1);
     expect(await eventProcessedAt(id)).not.toBeNull();
   });
@@ -131,7 +132,7 @@ describe('outbox-dispatcher', () => {
       }),
     ).rejects.toThrow('rollback');
 
-    const n = await dispatchPending(boss);
+    const n = await dispatchPending(boss, { companyId: TEST_COMPANY });
     expect(n).toBe(0);
     expect(await queued(HANDLER)).toBe(0);
   });
