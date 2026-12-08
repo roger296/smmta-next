@@ -17,7 +17,8 @@ import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../../app.js';
 import { closeDatabase, getDb } from '../../config/database.js';
-import { products } from '../../db/schema/index.js';
+import { productImages, products } from '../../db/schema/index.js';
+import { getSingletonCompanyId } from '../../shared/auth/company.js';
 import { STOREFRONT_DEMO_COMPANY_ID } from '../../../scripts/seed-storefront.js';
 
 /**
@@ -74,33 +75,25 @@ beforeAll(async () => {
     roles: ['admin'],
   });
 
-  // Works against the already-seeded catalogue rather than seeding its own.
-  // seedStorefront wipes the catalogue first, which fails as soon as anything
-  // has ordered against it - order_lines holds a foreign key to products. That
-  // would make this suite unrunnable after the e2e run, and unrunnable at all
-  // on a database with real orders in it.
-  const list = await app.inject({
-    method: 'GET',
-    url: '/api/v1/products',
-    headers: { authorization: `Bearer ${token}` },
-    query: { pageSize: '250' },
-  });
-  const body = list.json() as {
-    data: Array<{ id: string; heroImageUrl: string | null }>;
-  };
-  // Needs a product carrying imported artwork, because the backfill path is
-  // part of what is under test - that is the case the sync had to not destroy.
-  const subject = body.data.find((p) => !!p.heroImageUrl);
-  if (!subject) {
-    throw new Error(
-      'No product with a hero image found. Run `npm run seed:storefront -w @smmta/api` first.',
-    );
-  }
+  // Its own product carrying imported artwork (hero and gallery as the
+  // importers write them), because the backfill path is part of what is under
+  // test. It no longer borrows a seeded product: that made the suite depend on
+  // another file having run first, and CI had to exclude it.
+  const hero = `https://img.example.com/imported-${Date.now()}.jpg`;
+  const [own] = await getDb()
+    .insert(products)
+    .values({ companyId: getSingletonCompanyId(), name: 'Image upload test spool', stockCode: `IMG-UP-${Date.now()}`, heroImageUrl: hero, galleryImageUrls: [hero] })
+    .returning({ id: products.id, heroImageUrl: products.heroImageUrl });
+  const subject = own!;
   productId = subject.id;
   importedHero = subject.heroImageUrl!;
 });
 
 afterAll(async () => {
+  if (productId) {
+    await getDb().delete(productImages).where(eq(productImages.productId, productId));
+    await getDb().delete(products).where(eq(products.id, productId));
+  }
   await app.close();
   await closeDatabase();
   await rm(uploads, { recursive: true, force: true });
