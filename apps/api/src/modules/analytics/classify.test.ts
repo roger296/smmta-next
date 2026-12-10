@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bringsSource, cleanPath, deviceOf, isBot, referrerHost, sourceOf, uuidOrNull } from './classify.js';
+import { bringsSource, cleanPath, deviceOf, isBot, isCheckoutReturn, referrerHost, sourceOf, uuidOrNull } from './classify.js';
 
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
@@ -45,6 +45,21 @@ describe('source', () => {
     expect(bringsSource({ referrer: 'not a url' })).toBe(false);
     expect(bringsSource({ referrer: 'https://www.google.com/' })).toBe(true);
     expect(bringsSource({ utmCampaign: 'x' })).toBe(true);
+  });
+  it('coming back from paying (Mollie, a bank card check, or onto a checkout page) is not a new source', () => {
+    expect(isCheckoutReturn('https://www.mollie.com/checkout/credit-card/embedded/abc')).toBe(true);
+    expect(isCheckoutReturn('https://pay.mollie.com/x')).toBe(true);
+    expect(isCheckoutReturn('https://acs.cardinalcommerce.com/3ds')).toBe(true);
+    expect(isCheckoutReturn('https://www.google.co.uk/')).toBe(false);
+    expect(isCheckoutReturn('https://notmollie.com/')).toBe(false);
+    expect(bringsSource({ referrer: 'https://www.mollie.com/checkout/x' }, '/checkout/return')).toBe(false);
+    expect(bringsSource({ referrer: 'https://www.mollie.com/checkout/x' }, '/')).toBe(false);
+    // An unknown bank's page landing on the shop's return or confirmation page: still the payment step.
+    expect(bringsSource({ referrer: 'https://3ds.somebank.example/verify' }, '/checkout/return?id=1')).toBe(false);
+    expect(bringsSource({ referrer: 'https://3ds.somebank.example/verify' }, '/confirmation/abc')).toBe(false);
+    // Campaign tags still win, and a real site landing on a product page still counts.
+    expect(bringsSource({ eid: 'e', referrer: 'https://www.mollie.com/' }, '/checkout/return')).toBe(true);
+    expect(bringsSource({ referrer: 'https://forum.example.org/' }, '/shop/jacket')).toBe(true);
   });
 });
 

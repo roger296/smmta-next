@@ -64,9 +64,31 @@ export function sourceOf(a: Arrival): WebSource {
   return 'direct';
 }
 
-/** True when the page itself brings a source (tags or an outside referrer), so the visit's source is reset. */
-export function bringsSource(a: Arrival): boolean {
-  return !!(a.eid || a.utmSource || a.utmMedium || a.utmCampaign || referrerHost(a.referrer));
+/**
+ * Payment pages and banks' card checks (3-D Secure) the checkout passes through on its way back to the
+ * shop. Arriving from one is the same visit returning, not a new source.
+ */
+const CHECKOUT_HOSTS = /(^|\.)(mollie\.com|paypal\.com|stripe\.com|klarna\.com|clearpay\.co\.uk|afterpay\.com|adyen\.com|checkout\.com|worldpay\.com|sagepay\.com|opayo\.co\.uk|cardinalcommerce\.com|3dsecure\.io|arcot\.com|securecode\.com|wlp-acs\.com|modirum\.com|ravelin\.com)$/i;
+
+export function isCheckoutReturn(referrer: string | null | undefined): boolean {
+  const host = referrerHost(referrer);
+  return !!host && CHECKOUT_HOSTS.test(host);
+}
+
+/** The shop's checkout and order pages: a referrer seen there is the payment step, never a source. */
+const CHECKOUT_PATH = /^\/(checkout|confirmation|cart|basket|order)(\/|$)/i;
+
+/**
+ * True when the page itself brings a source (tags or an outside referrer), so the visit's source is reset.
+ * A referrer from a payment or bank page, or one landing on a checkout / confirmation page, does not:
+ * the customer is coming back from paying, and the order belongs to whatever brought the visit.
+ */
+export function bringsSource(a: Arrival, path?: string): boolean {
+  if (a.eid || a.utmSource || a.utmMedium || a.utmCampaign) return true;
+  if (!referrerHost(a.referrer)) return false;
+  if (isCheckoutReturn(a.referrer)) return false;
+  if (path && CHECKOUT_PATH.test(cleanPath(path))) return false;
+  return true;
 }
 
 /** A path as we keep it: no query string or fragment, at most 512 characters. */

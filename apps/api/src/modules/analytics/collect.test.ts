@@ -99,6 +99,19 @@ describe('a visit', () => {
     expect(mine[0]!.emailSendId).toBe(sendId);
   });
 
+  it('paying on Mollie and coming back keeps the visit’s source for the order', async () => {
+    const ip = '198.51.100.40';
+    await service.record({ companyId: COMPANY, channelId, ip, userAgent: UA, events: [{ kind: 'page_view', path: '/shop/bag', referrer: 'https://www.google.co.uk/' }] });
+    await service.record({ companyId: COMPANY, channelId, ip, userAgent: UA, events: [{ kind: 'page_view', path: '/checkout/return', referrer: 'https://www.mollie.com/checkout/credit-card/embedded/x' }] });
+    await service.record({ companyId: COMPANY, channelId, ip, userAgent: UA, events: [{ kind: 'purchase', path: '/confirmation/o1', orderId: randomUUID() }] });
+    const rows = (await events()).filter((e) => ['/shop/bag', '/checkout/return', '/confirmation/o1'].includes(e.path));
+    expect(rows.map((e) => [e.path, e.source, e.referrerHost])).toEqual([
+      ['/shop/bag', 'search', 'google.co.uk'],
+      ['/checkout/return', 'search', 'google.co.uk'],
+      ['/confirmation/o1', 'search', 'google.co.uk'],
+    ]);
+  });
+
   it('an unknown or test send is not credited to a campaign', async () => {
     const { sendId } = await emailSend();
     await getDb().update(emailSends).set({ kind: 'test' }).where(eq(emailSends.id, sendId));
