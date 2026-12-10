@@ -14,6 +14,8 @@ export interface SupplierOrderRow {
   id: string;
   customerOrderId: string;
   supplierId: string;
+  /** The supplier's name, joined by the list endpoint. */
+  supplierName?: string | null;
   idempotencyKey: string;
   supplierOrderRef: string | null;
   status: SupplierOrderStatus;

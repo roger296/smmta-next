@@ -9,7 +9,7 @@
  *   POST /api/v1/supplier-orders/:id/mark-shipped   — manual transition for
  *                                                     out-of-band shipments
  */
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../../config/database.js';
@@ -48,7 +48,19 @@ export async function supplierOrdersRoutes(app: FastifyInstance) {
       orderBy: [desc(supplierOrders.createdAt)],
       limit: query.limit,
     });
-    return { success: true, data: rows };
+    const supplierIds = [...new Set(rows.map((r) => r.supplierId))];
+    const names = new Map<string, string>();
+    if (supplierIds.length > 0) {
+      const found = await db
+        .select({ id: suppliers.id, name: suppliers.name })
+        .from(suppliers)
+        .where(inArray(suppliers.id, supplierIds));
+      for (const s of found) names.set(s.id, s.name);
+    }
+    return {
+      success: true,
+      data: rows.map((r) => ({ ...r, supplierName: names.get(r.supplierId) ?? null })),
+    };
   });
 
   app.get('/supplier-orders/:id', async (request, reply) => {

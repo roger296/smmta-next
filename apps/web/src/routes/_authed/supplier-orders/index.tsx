@@ -98,6 +98,7 @@ function SupplierOrdersPage() {
               <thead className="border-b border-[var(--color-border)] bg-[var(--color-muted)]">
                 <tr>
                   <th className="px-3 py-2 text-left font-medium">Created</th>
+                  <th className="px-3 py-2 text-left font-medium">Supplier</th>
                   <th className="px-3 py-2 text-left font-medium">Status</th>
                   <th className="px-3 py-2 text-left font-medium">Supplier ref</th>
                   <th className="px-3 py-2 text-right font-medium">Retries</th>
@@ -112,6 +113,7 @@ function SupplierOrdersPage() {
                     <td className="px-3 py-2">
                       {new Date(row.createdAt).toLocaleString()}
                     </td>
+                    <td className="px-3 py-2">{row.supplierName ?? '—'}</td>
                     <td className="px-3 py-2">
                       <StatusPill status={row.status} />
                     </td>

@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -78,10 +79,22 @@ function LineRow({ line, currency, editable, onChange, onRemove, busy }: {
   };
 
   const name = line.product?.name ?? line.productName ?? line.productId.slice(0, 8);
+  // Opens the product in a new tab so the order stays where it was.
+  const productLink = (
+    <Link
+      to="/products/$id"
+      params={{ id: line.productId }}
+      target="_blank"
+      rel="noopener"
+      className="underline-offset-2 hover:underline"
+    >
+      {name}
+    </Link>
+  );
   if (!editing) {
     return (
       <tr className="border-b border-[var(--color-border)] last:border-b-0" data-test="order-line">
-        <td className="px-4 py-2">{name}</td>
+        <td className="px-4 py-2">{productLink}</td>
         <td className="px-4 py-2 text-right">{line.quantity}</td>
         <td className="px-4 py-2 text-right">{formatMoney(line.pricePerUnit, currency)}</td>
         <td className="px-4 py-2 text-right">{line.taxRate}%</td>
@@ -103,7 +116,7 @@ function LineRow({ line, currency, editable, onChange, onRemove, busy }: {
   return (
     <tr className="border-b border-[var(--color-border)] bg-[var(--color-muted)] last:border-b-0" data-test="order-line-editing">
       <td className="px-4 py-2">
-        {name}
+        {productLink}
         <form id={formId} onSubmit={save} />
       </td>
       <td className="px-2 py-1">
