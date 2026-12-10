@@ -103,7 +103,7 @@ export class CollectService {
     input.events.forEach((e, i) => {
       const eid = uuidOrNull(e.eid);
       const arrival = { referrer: e.referrer, utmSource: e.utmSource, utmMedium: e.utmMedium, utmCampaign: e.utmCampaign, eid };
-      if (bringsSource(arrival)) {
+      if (bringsSource(arrival, e.path)) {
         const known = eid && campaignOf.has(eid);
         carried = {
           source: sourceOf(arrival),
