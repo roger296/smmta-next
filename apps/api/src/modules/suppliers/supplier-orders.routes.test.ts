@@ -91,6 +91,19 @@ describe('GET /api/v1/supplier-orders', () => {
     expect(body.data.every((r) => r.status === 'FAILED')).toBe(true);
   });
 
+  it("names each row's supplier", async () => {
+    await insertSupplierOrder('PLACED', 'idem-list-name');
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/v1/supplier-orders?supplierId=${supplierId}`,
+      headers: { authorization: `Bearer ${jwt}` },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { data: Array<{ supplierName: string | null }> };
+    expect(body.data.length).toBe(1);
+    expect(body.data[0]!.supplierName).toBe('SO Test Supplier');
+  });
+
   it('rejects without a JWT', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/v1/supplier-orders' });
     expect(res.statusCode).toBe(401);
