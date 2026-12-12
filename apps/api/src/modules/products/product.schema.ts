@@ -35,6 +35,9 @@ export const storefrontProductFieldsSchema = z.object({
   seoKeywords: z.array(z.string()).nullable().optional(),
   isPublished: z.boolean().optional(),
   sortOrderInGroup: z.coerce.number().int().min(0).optional(),
+  /** End of life: on sale until our stock and the supplier's are gone,
+   *  then hidden by the daily check (modules/products/end-of-life.ts). */
+  endOfLife: z.boolean().optional(),
 });
 
 export const createProductSchema = z.object({

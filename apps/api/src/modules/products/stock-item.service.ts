@@ -1,4 +1,5 @@
 import { eq, and, isNull, sql, count, asc, inArray, ilike } from 'drizzle-orm';
+import { reviveRetired } from './end-of-life.js';
 import { getDb, getPool } from '../../config/database.js';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { stockItems, products } from '../../db/schema/index.js';
@@ -148,6 +149,9 @@ export class StockItemService {
 
         const inserted = await txDb.insert(stockItems).values(itemsToInsert).returning();
         adjustmentId = inserted[0].id; // Use first item ID as the adjustment reference
+        // Stock back on the shelf (a return, a find): an end-of-life product
+        // that had been hidden for selling out goes back on sale.
+        await reviveRetired(txDb as any, [input.productId]);
 
         // Post GL: Debit Stock (1150), Credit Write-Back (5020)
         await this.lucaGL.postStockAdjustment(txDb as any, {

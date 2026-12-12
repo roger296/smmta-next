@@ -377,6 +377,12 @@ export interface ImportSummary {
   supplierProductsUpdated: number;
   productChannelsCreated: number;
   productChannelsUpdated: number;
+  /** Products newly marked end of life: Ralawise has discontinued them, or
+   *  (on a full file) no longer lists them. In a dry run: how many would be. */
+  endOfLifeFlagged: number;
+  /** Products whose end-of-life mark came off because Ralawise lists them as
+   *  Live again. In a dry run: how many would. */
+  endOfLifeCleared: number;
   dryRun: boolean;
   malformedExamples: Array<{ rowIndex: number; reason: string }>;
 }
@@ -393,6 +399,8 @@ interface ImportContext {
   channelId: string | null;
   publish: boolean;
   dryRun: boolean;
+  /** Dry run only: also count the end-of-life changes (reads the database). */
+  countEndOfLife?: boolean;
 }
 
 /**
@@ -422,6 +430,8 @@ export async function runImport(
     supplierProductsUpdated: 0,
     productChannelsCreated: 0,
     productChannelsUpdated: 0,
+    endOfLifeFlagged: 0,
+    endOfLifeCleared: 0,
     dryRun: ctx.dryRun,
     malformedExamples: [],
   };
@@ -438,6 +448,11 @@ export async function runImport(
     }
     batch = [];
   };
+
+  // Every SKU seen, by status, for the end-of-life pass at the end.
+  const liveSkus = new Set<string>();
+  const deadSkus = new Set<string>();
+  let truncated = false;
 
   let rowIndex = 0;
   for await (const rawRow of rowsAsyncIter) {
@@ -466,13 +481,16 @@ export async function runImport(
     }
     if (row.skuStatus !== 'Live') {
       summary.rowsSkippedDiscontinued++;
+      deadSkus.add(row.skuCode);
       continue;
     }
     summary.rowsConsidered++;
     if (opts.limit !== null && summary.rowsConsidered > opts.limit) {
       summary.rowsConsidered--; // we won't process this one
+      truncated = true;
       break;
     }
+    liveSkus.add(row.skuCode);
 
     // Flush when style changes AND batch is getting large; otherwise
     // wait until we have a full batch. This balances "complete style
@@ -489,7 +507,66 @@ export async function runImport(
     batch.push(row);
   }
   await flush();
+
+  if (!ctx.dryRun || ctx.countEndOfLife) {
+    const eol = await applyEndOfLife(ctx, liveSkus, deadSkus, { wholeFile: !truncated && opts.limit === null });
+    summary.endOfLifeFlagged = eol.flagged;
+    summary.endOfLifeCleared = eol.cleared;
+  }
   return summary;
+}
+
+/**
+ * End of life (src/modules/products/end-of-life.ts). A Ralawise product
+ * whose SKU the file marks discontinued, or, when this is the whole file,
+ * that the file no longer lists at all, is marked end of life: it stays on
+ * sale until Ralawise and our warehouse have none left, then the daily
+ * check hides it. A product we marked this way that Ralawise lists as Live
+ * again has the mark taken off. A mark a person set is never touched.
+ * In a dry run nothing is written; the counts say what would change.
+ */
+export async function applyEndOfLife(
+  ctx: ImportContext,
+  liveSkus: Set<string>,
+  deadSkus: Set<string>,
+  opts: { wholeFile: boolean },
+): Promise<{ flagged: number; cleared: number }> {
+  const db = getDb();
+  // One jsonb parameter each: tens of thousands of SKUs would pass
+  // Postgres's limit as separate parameters.
+  const live = JSON.stringify([...liveSkus]);
+  const dead = JSON.stringify([...deadSkus]);
+  const ours = sql`sp.product_id = p.id and sp.supplier_id = ${ctx.supplierId} and sp.deleted_at is null
+    and p.company_id = ${ctx.companyId} and p.deleted_at is null`;
+  const goneSku = opts.wholeFile
+    ? sql`(sp.supplier_sku in (select jsonb_array_elements_text(${dead}::jsonb))
+           or sp.supplier_sku not in (select jsonb_array_elements_text(${live}::jsonb)))`
+    : sql`sp.supplier_sku in (select jsonb_array_elements_text(${dead}::jsonb))`;
+  const toFlag = sql`not p.end_of_life and ${goneSku}`;
+  const toClear = sql`p.end_of_life and p.end_of_life_reason = 'supplier_discontinued'
+    and sp.supplier_sku in (select jsonb_array_elements_text(${live}::jsonb))`;
+
+  if (ctx.dryRun) {
+    const count = async (cond: ReturnType<typeof sql>) => {
+      const res = await db.execute(sql`
+        select count(distinct p.id)::int as n from products p, supplier_products sp where ${ours} and ${cond}`);
+      return Number((res.rows[0] as { n: number } | undefined)?.n ?? 0);
+    };
+    return { flagged: await count(toFlag), cleared: await count(toClear) };
+  }
+
+  return db.transaction(async (tx) => {
+    const now = new Date();
+    const flagged = await tx.execute(sql`
+      update products p
+      set end_of_life = true, end_of_life_reason = 'supplier_discontinued', end_of_life_at = ${now}, updated_at = ${now}
+      from supplier_products sp where ${ours} and ${toFlag}`);
+    const cleared = await tx.execute(sql`
+      update products p
+      set end_of_life = false, end_of_life_reason = null, end_of_life_at = null, updated_at = ${now}
+      from supplier_products sp where ${ours} and ${toClear}`);
+    return { flagged: flagged.rowCount ?? 0, cleared: cleared.rowCount ?? 0 };
+  });
 }
 
 /** Group rows by style code (preserving insertion order) — every
@@ -892,6 +969,7 @@ async function main(): Promise<void> {
       channelId,
       publish: opts.publish,
       dryRun: opts.dryRun,
+      countEndOfLife: true,
     },
     {
       limit: opts.limit,
@@ -921,6 +999,9 @@ async function main(): Promise<void> {
     console.log(`  supplier_products c/u    : ${summary.supplierProductsCreated} / ${summary.supplierProductsUpdated}`);
     console.log(`  product_channels c/u     : ${summary.productChannelsCreated} / ${summary.productChannelsUpdated}`);
   }
+  const would = summary.dryRun ? ' (would be)' : '';
+  console.log(`  end of life marked${would}   : ${summary.endOfLifeFlagged}`);
+  console.log(`  end of life cleared${would}  : ${summary.endOfLifeCleared}`);
   if (summary.malformedExamples.length > 0) {
     console.log('');
     console.log('Malformed row examples (first 10):');

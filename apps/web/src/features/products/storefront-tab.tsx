@@ -49,6 +49,7 @@ interface FormState {
   seoKeywords: string[];
   sortOrderInGroup: number;
   isPublished: boolean;
+  endOfLife: boolean;
 }
 
 function fromProduct(p: Product): FormState {
@@ -66,6 +67,7 @@ function fromProduct(p: Product): FormState {
     seoKeywords: p.seoKeywords ?? [],
     sortOrderInGroup: p.sortOrderInGroup ?? 0,
     isPublished: p.isPublished,
+    endOfLife: p.endOfLife ?? false,
   };
 }
 
@@ -113,7 +115,10 @@ export function StorefrontTab({ product }: { product: Product }) {
           seoDescription: form.seoDescription || null,
           seoKeywords: form.seoKeywords.length > 0 ? form.seoKeywords : null,
           sortOrderInGroup: form.sortOrderInGroup,
-          isPublished: form.isPublished,
+          // Sent only when changed: saving the page must not count as a
+          // person choosing to publish or hide it (end-of-life check).
+          ...(form.isPublished !== product.isPublished ? { isPublished: form.isPublished } : {}),
+          ...(form.endOfLife !== (product.endOfLife ?? false) ? { endOfLife: form.endOfLife } : {}),
         },
       });
       toast({ title: 'Storefront content saved' });
@@ -149,6 +154,25 @@ export function StorefrontTab({ product }: { product: Product }) {
               )}
             </span>
           </label>
+          <label className="flex items-start gap-2 text-sm">
+            <Checkbox checked={form.endOfLife} onCheckedChange={(c) => set('endOfLife', c === true)} />
+            <span>
+              <span className="font-medium">End of life</span> — we won&apos;t buy any more. It stays on sale until
+              our warehouse and the supplier have none left, then it&apos;s hidden from the shops automatically. Stock
+              coming back (a return, a delivery) puts it back on sale.
+              {product.endOfLife && product.endOfLifeReason === 'supplier_discontinued' && (
+                <span className="mt-1 block text-xs text-[var(--color-muted-foreground)]">
+                  Marked by the supplier import: the supplier has discontinued it.
+                </span>
+              )}
+            </span>
+          </label>
+          {product.retiredAt && (
+            <p className="text-sm text-[var(--color-muted-foreground)]" data-test="retired-note">
+              Hidden from the shops on {new Date(product.retiredAt).toLocaleDateString('en-GB')} because it sold out
+              at end of life. It comes back by itself if stock is booked in.
+            </p>
+          )}
         </CardContent>
       </Card>
 

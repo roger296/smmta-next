@@ -29,6 +29,14 @@ Re-running is idempotent: deterministic slugs + natural keys mean
 every product upserts in place. See "Refresh vs protect" below for
 which fields get clobbered vs kept.
 
+**End of life.** A product we already have whose SKU the file marks
+discontinued (or, on a whole-file run without `--limit`, that the file
+no longer lists) is marked `end_of_life` (reason `supplier_discontinued`).
+It is not hidden or deleted by the import: it stays on sale until
+Ralawise and our warehouse have none left, then the daily
+`end-of-life-check` hides it. If Ralawise lists the SKU as Live again,
+the import takes the mark off. See "End of life" in CLAUDE.md.
+
 ## CSV column mapping
 
 The CSV has 61 columns. Most are used; a few are deliberately dropped
