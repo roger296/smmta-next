@@ -45,6 +45,7 @@ export interface CreateProductInput {
   seoKeywords?: string[] | null;
   isPublished?: boolean;
   sortOrderInGroup?: number;
+  endOfLife?: boolean;
 }
 
 const base = createResourceHooks<Product, CreateProductInput, Partial<CreateProductInput>, ProductListQuery>({

@@ -33,6 +33,7 @@ import { getEnv } from '../config/env.js';
 import { getSingletonCompanyId } from '../shared/auth/company.js';
 import { installEmailHandlers } from '../modules/email/jobs/handlers.js';
 import { runNightly } from '../modules/analytics/nightly.service.js';
+import { runEndOfLifeCheck } from '../modules/products/end-of-life.js';
 import { installEbayHandlers } from '../modules/ebay/jobs/handlers.js';
 import { ebayDigestLines } from '../modules/ebay/digest-block.js';
 
@@ -308,5 +309,9 @@ export function installFeatureHandlers(logger: Logger): void {
 
   setHandler('analytics-nightly', async () => {
     logger.info(await runNightly(), 'Store Analytics nightly upkeep');
+  });
+
+  setHandler('end-of-life-check', async () => {
+    logger.info(await runEndOfLifeCheck(), 'end-of-life check');
   });
 }

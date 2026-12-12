@@ -463,6 +463,13 @@
       "when": 1796644026473,
       "tag": "0065_ebay_load_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1797073095707,
+      "tag": "0066_product_end_of_life",
+      "breakpoints": true
     }
   ]
 }

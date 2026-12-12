@@ -210,6 +210,13 @@ export interface Product {
   seoKeywords: string[] | null;
   isPublished: boolean;
   sortOrderInGroup: number;
+  /** End of life: on sale until our stock and the supplier's are gone. */
+  endOfLife?: boolean;
+  /** 'supplier_discontinued' (set by an importer) or 'manual'. */
+  endOfLifeReason?: string | null;
+  endOfLifeAt?: string | null;
+  /** When the end-of-life check hid it for selling out. */
+  retiredAt?: string | null;
 }
 
 export interface ProductGroup {

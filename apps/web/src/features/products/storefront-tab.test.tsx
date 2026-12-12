@@ -148,3 +148,41 @@ describe('<StorefrontTab /> — publish-checklist gate', () => {
     expect(checkbox).toBeChecked();
   });
 });
+
+describe('<StorefrontTab /> — end of life', () => {
+  function captureSave() {
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.get(`${API}/product-groups`, () => HttpResponse.json({ success: true, data: [] })),
+      http.put(`${API}/products/p-1`, async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ success: true, data: baseProduct });
+      }),
+    );
+    return bodies;
+  }
+
+  it('sends endOfLife when ticked, and never re-sends an unchanged Published', async () => {
+    const bodies = captureSave();
+    wrap(<StorefrontTab product={{ ...baseProduct, isPublished: true }} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: /End of life/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save storefront content/i }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]!.endOfLife).toBe(true);
+    expect('isPublished' in bodies[0]!).toBe(false);
+  });
+
+  it('saving a product the check has hidden does not count as choosing to hide it', async () => {
+    const bodies = captureSave();
+    wrap(
+      <StorefrontTab
+        product={{ ...baseProduct, endOfLife: true, retiredAt: '2026-12-01T02:10:00Z', isPublished: false }}
+      />,
+    );
+    expect(screen.getByText(/sold out at end of life/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Save storefront content/i }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect('isPublished' in bodies[0]!).toBe(false);
+    expect('endOfLife' in bodies[0]!).toBe(false);
+  });
+});

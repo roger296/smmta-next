@@ -16,6 +16,7 @@ import type {
 } from './product.schema.js';
 import { paginationOffset, paginationMeta } from '../../shared/utils/pagination.js';
 import type { DbTx } from '../../shared/events/emit.js';
+import { reviveRetired } from './end-of-life.js';
 
 /**
  * ProductService — CRUD and search for the product catalogue.
@@ -281,8 +282,18 @@ export class ProductService {
     if (input.seoTitle !== undefined) updateData.seoTitle = input.seoTitle;
     if (input.seoDescription !== undefined) updateData.seoDescription = input.seoDescription;
     if (input.seoKeywords !== undefined) updateData.seoKeywords = input.seoKeywords;
-    if (input.isPublished !== undefined) updateData.isPublished = input.isPublished;
+    if (input.isPublished !== undefined) {
+      updateData.isPublished = input.isPublished;
+      // A person's choice wins over the end-of-life check's: it will not
+      // bring back what they hide, nor re-hide what they publish today.
+      updateData.retiredAt = null;
+    }
     if (input.sortOrderInGroup !== undefined) updateData.sortOrderInGroup = input.sortOrderInGroup;
+    if (input.endOfLife !== undefined && input.endOfLife !== existing.endOfLife) {
+      updateData.endOfLife = input.endOfLife;
+      updateData.endOfLifeReason = input.endOfLife ? 'manual' : null;
+      updateData.endOfLifeAt = input.endOfLife ? new Date() : null;
+    }
 
     const [updated] = await this.db
       .update(products)
@@ -290,6 +301,11 @@ export class ProductService {
       .where(and(eq(products.id, id), eq(products.companyId, companyId)))
       .returning();
 
+    // No longer end of life: if the check had hidden it, it goes back on sale now.
+    if (updated && input.endOfLife === false && input.isPublished === undefined && updated.retiredAt) {
+      await reviveRetired(this.db as unknown as DbTx, [id]);
+      return this.db.query.products.findFirst({ where: eq(products.id, id) });
+    }
     return updated;
   }
 

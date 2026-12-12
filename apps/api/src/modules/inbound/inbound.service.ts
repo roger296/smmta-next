@@ -14,6 +14,7 @@
  * of a SKU inserts N `stock_items` rows at status IN_STOCK. We do NOT build a
  * parallel inventory; presale pools live only on the shipment line until goods-in.
  */
+import { reviveRetired } from '../products/end-of-life.js';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { getDb } from '../../config/database.js';
 import { getSingletonCompanyId } from '../../shared/auth/company.js';
@@ -396,6 +397,7 @@ export class InboundService {
       status: 'IN_STOCK' as const,
     }));
     await tx.insert(stockItems).values(rows);
+    await reviveRetired(tx, [product.id]);
     return priorInStock === 0 && qty > 0;
   }
 

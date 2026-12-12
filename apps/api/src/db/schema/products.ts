@@ -95,6 +95,18 @@ export const products = pgTable(
      *  to stop loading. Nullable: legacy products + non-image-licensed
      *  suppliers leave this NULL. */
     imageLicenceExpiresAt: timestamp('image_licence_expires_at', { withTimezone: true }),
+    /** End of life: no more will be bought. The product stays on sale until
+     *  our warehouse and every supplier have none left; then the daily
+     *  `end-of-life-check` hides it (retired_at). Stock coming back brings it
+     *  back. The record is never deleted (modules/products/end-of-life.ts). */
+    endOfLife: boolean('end_of_life').notNull().default(false),
+    /** Who flagged it: 'supplier_discontinued' (an importer, which clears it
+     *  again if the supplier relists the line) or 'manual' (a person). */
+    endOfLifeReason: varchar('end_of_life_reason', { length: 40 }),
+    endOfLifeAt: timestamp('end_of_life_at', { withTimezone: true }),
+    /** Set when the end-of-life check hid this product (is_published=false),
+     *  so only products it hid are ever brought back by it. */
+    retiredAt: timestamp('retired_at', { withTimezone: true }),
     // ------------------------------------------------------------------
     oldId: oldId(),
     ...auditTimestamps,
@@ -104,6 +116,10 @@ export const products = pgTable(
     productsGroupIdIdx: index('products_group_id_idx').on(t.groupId),
     // eBay's hourly evaluate reads products changed since its last run.
     productsUpdatedAtIdx: index('products_updated_at_idx').on(t.updatedAt),
+    // The daily end-of-life check reads only flagged or retired products.
+    productsEndOfLifeIdx: index('products_end_of_life_idx')
+      .on(t.endOfLife)
+      .where(sql`${t.endOfLife} OR ${t.retiredAt} IS NOT NULL`),
   }),
 );
 
@@ -174,6 +190,9 @@ export const productGroups = pgTable(
     /** The supplier's own classification of the range. Null for ranges
      *  not imported from a supplier, or imported before this existed. */
     categoryHints: jsonb('category_hints').$type<CategoryHints>(),
+    /** Set when the end-of-life check hid the whole range because every
+     *  variant in it was retired; cleared when one comes back. */
+    retiredAt: timestamp('retired_at', { withTimezone: true }),
     // ------------------------------------------------------------------
     oldId: oldId(),
     ...auditTimestamps,

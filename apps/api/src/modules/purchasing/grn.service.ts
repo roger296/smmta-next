@@ -1,4 +1,5 @@
 import { eq, and, isNull, count } from 'drizzle-orm';
+import { reviveRetired } from '../products/end-of-life.js';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { getDb, getPool } from '../../config/database.js';
 import {
@@ -179,6 +180,7 @@ export class GRNService {
           for (let i = 0; i < units.length; i += 500) {
             await txDb.insert(stockItems).values(units.slice(i, i + 500));
           }
+          await reviveRetired(txDb as any, [lineInput.productId]);
         }
 
         // Update PO line booked-in quantity
